@@ -31,5 +31,41 @@ data class SleepDebtAnalysis(
     val cumulativeDebtMinutes: Int,
     val statusLevel: DebtStatusLevel,
     val circadianForecast: CircadianForecast,
-    val recommendedNapMinutes: Int     // 0 nếu không cần, 20 nếu nợ cao
+    val recommendedNapMinutes: Int,     // 0 if not needed, 20-25 if debt high
+    val typicalWakeMinutesOfDay: Int = 420,
+    val trackedDaysInWindow: Int = 0,
+    val missingDaysInWindow: Int = 14,
+    val confidencePct: Int = 0,
+    val isLowConfidence: Boolean = true,
+    val hasDataForTargetDay: Boolean = false,
+    val isHighDebtSafetyCaution: Boolean = false
+)
+
+data class RepaymentDayStep(
+    val dayIndex: Int,
+    val extraSleepMinutes: Int,
+    val expectedDebtAfterMin: Int
+)
+
+enum class EnergyLevel {
+    HIGH,
+    MODERATE,
+    LOW,
+    DEPLETED
+}
+
+enum class CircadianPhase {
+    MORNING_PEAK,
+    AFTERNOON_DIP,
+    EVENING_PEAK,
+    MELATONIN_WINDOW,
+    SLEEP_BASELINE
+}
+
+data class TodayEnergyScore(
+    val score: Int,
+    val level: EnergyLevel,
+    val circadianPhase: CircadianPhase,
+    val confidencePct: Int,
+    val isNonDiagnostic: Boolean = true
 )

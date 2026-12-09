@@ -11,6 +11,8 @@ interface AlarmClockPort {
     fun cancelSmartWindow(alarmId: Long)
     fun scheduleBedtimeReminder(triggerTimeMs: Long, bedtimeLabel: String)
     fun cancelBedtimeReminder()
+    fun scheduleCaffeineCutoffReminder(triggerTimeMs: Long, bedtimeLabel: String)
+    fun cancelCaffeineCutoffReminder()
 }
 
 interface AlarmConfigStore {

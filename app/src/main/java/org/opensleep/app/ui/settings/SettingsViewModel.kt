@@ -7,18 +7,18 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import org.opensleep.app.core.util.AppUpdateChecker
 import org.opensleep.app.core.util.AppUpdateInfo
 import org.opensleep.app.core.util.DownloadUpdateState
-import org.opensleep.app.core.util.GitHubUpdateManager
 import org.opensleep.app.core.util.LocalBackupManager
 import org.opensleep.app.data.local.db.entity.AlarmConfigEntity
 import org.opensleep.app.data.local.db.entity.UserSleepProfileEntity
 import org.opensleep.app.data.repository.SleepRecordRepository
 import org.opensleep.app.data.repository.UserPreferencesRepository
 import org.opensleep.app.data.repository.UserPreferencesState
+import org.opensleep.app.domain.engine.SleepInsightsEngine
 import org.opensleep.app.service.alarm.SleepScheduleManager
 import org.opensleep.app.service.tracking.SleepSensing
-import java.time.LocalDate
 import javax.inject.Inject
 
 private data class SettingsExtraState(
@@ -34,6 +34,7 @@ data class SettingsUiState(
     val profile: UserSleepProfileEntity = UserSleepProfileEntity(),
     val preferences: UserPreferencesState = UserPreferencesState(),
     val alarms: List<AlarmConfigEntity> = emptyList(),
+    val isUpdaterSupported: Boolean = false,
     val isCalibrating: Boolean = false,
     val lastCalibSnrDb: Float? = null,
     val statusMessage: String? = null,
@@ -49,7 +50,8 @@ class SettingsViewModel @Inject constructor(
     private val sleepScheduleManager: SleepScheduleManager,
     private val sleepSensing: SleepSensing,
     private val backupManager: LocalBackupManager,
-    private val gitHubUpdateManager: GitHubUpdateManager
+    private val appUpdateChecker: AppUpdateChecker,
+    private val sleepInsightsEngine: SleepInsightsEngine
 ) : ViewModel() {
 
     private val extraState = MutableStateFlow(SettingsExtraState())
@@ -64,6 +66,7 @@ class SettingsViewModel @Inject constructor(
             profile = profile,
             preferences = prefs,
             alarms = alarms,
+            isUpdaterSupported = appUpdateChecker.isSupported,
             isCalibrating = extra.isCalibrating,
             lastCalibSnrDb = extra.lastCalibSnrDb,
             statusMessage = extra.statusMessage,
@@ -77,6 +80,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             userPreferencesRepository.setWeekdayWakeTime(hour, minute)
             sleepScheduleManager.syncBedtimeReminder()
+            sleepScheduleManager.syncCaffeineCutoffReminder()
         }
     }
 
@@ -84,6 +88,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             userPreferencesRepository.setWeekendSchedule(enabled, hour, minute)
             sleepScheduleManager.syncBedtimeReminder()
+            sleepScheduleManager.syncCaffeineCutoffReminder()
         }
     }
 
@@ -93,6 +98,7 @@ class SettingsViewModel @Inject constructor(
             val updated = currentMask xor (1 shl dayIndex)
             userPreferencesRepository.setRestDaysBitmask(updated)
             sleepScheduleManager.syncBedtimeReminder()
+            sleepScheduleManager.syncCaffeineCutoffReminder()
         }
     }
 
@@ -114,7 +120,7 @@ class SettingsViewModel @Inject constructor(
             if (days > 0) {
                 val deleted = sleepRecordRepository.pruneOldSoundEvents(days)
                 if (deleted > 0) {
-                    extraState.update { it.copy(statusMessage = "Đã dọn $deleted sự kiện âm thanh cũ hơn $days ngày.") }
+                    extraState.update { it.copy(statusMessage = "Pruned $deleted old sound events (>$days d).") }
                 }
             }
         }
@@ -124,6 +130,47 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             userPreferencesRepository.setBedtimeReminderEnabled(enabled)
             sleepScheduleManager.syncBedtimeReminder()
+        }
+    }
+
+    fun setWindDownLeadMinutes(minutes: Int) {
+        viewModelScope.launch {
+            userPreferencesRepository.setWindDownLeadMinutes(minutes)
+            sleepScheduleManager.syncBedtimeReminder()
+        }
+    }
+
+    fun setCaffeineReminder(enabled: Boolean, cutoffHours: Int? = null) {
+        viewModelScope.launch {
+            userPreferencesRepository.setCaffeineReminder(enabled, cutoffHours)
+            sleepScheduleManager.syncCaffeineCutoffReminder()
+        }
+    }
+
+    fun setAnchorSleep(enabled: Boolean, hour: Int? = null, minute: Int? = null) {
+        viewModelScope.launch {
+            userPreferencesRepository.setAnchorSleep(enabled, hour, minute)
+        }
+    }
+
+    fun setChronotypeMode(mode: String) {
+        viewModelScope.launch {
+            userPreferencesRepository.setChronotypeMode(mode)
+        }
+    }
+
+    fun submitChronotypeQuiz(answers: List<Int>) {
+        viewModelScope.launch {
+            val result = sleepInsightsEngine.scoreChronotypeQuiz(answers)
+            val totalScore = answers.sumOf { it.coerceIn(0, 3) }
+            userPreferencesRepository.setChronotypeQuizResult(result.name, totalScore)
+            extraState.update { it.copy(statusMessage = "Chronotype: ${result.name}") }
+        }
+    }
+
+    fun setSonarExperimentalEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setSonarExperimentalEnabled(enabled)
         }
     }
 
@@ -144,10 +191,11 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun checkForUpdates(silent: Boolean = false) {
+        if (!appUpdateChecker.isSupported) return
         viewModelScope.launch {
             if (extraState.value.isCheckingUpdate) return@launch
             extraState.update { it.copy(isCheckingUpdate = true) }
-            val result = gitHubUpdateManager.checkLatestRelease()
+            val result = appUpdateChecker.checkLatestRelease()
             result.fold(
                 onSuccess = { info ->
                     extraState.update {
@@ -156,9 +204,9 @@ class SettingsViewModel @Inject constructor(
                             updateInfo = info,
                             statusMessage = if (silent) it.statusMessage else {
                                 if (info.isUpdateAvailable) {
-                                    "Phát hiện bản mới ${info.latestTag} trên GitHub!"
+                                    "New release ${info.latestTag} on GitHub!"
                                 } else {
-                                    "Bạn đang dùng phiên bản mới nhất (${info.currentVersion})."
+                                    "Up to date (${info.currentVersion})."
                                 }
                             }
                         )
@@ -168,7 +216,7 @@ class SettingsViewModel @Inject constructor(
                     extraState.update {
                         it.copy(
                             isCheckingUpdate = false,
-                            statusMessage = if (silent) it.statusMessage else "Không thể kiểm tra GitHub: ${err.message}"
+                            statusMessage = if (silent) it.statusMessage else "Update check failed: ${err.message}"
                         )
                     }
                 }
@@ -184,27 +232,28 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun downloadAndInstallUpdate(context: Context) {
+        if (!appUpdateChecker.isSupported) return
         val info = extraState.value.updateInfo ?: return
         val apkUrl = info.apkDownloadUrl
         if (apkUrl.isNullOrBlank()) {
-            extraState.update { it.copy(statusMessage = "Release ${info.latestTag} chưa có tệp .apk đính kèm.") }
+            extraState.update { it.copy(statusMessage = "Release ${info.latestTag} has no .apk asset.") }
             return
         }
-        if (!gitHubUpdateManager.canRequestPackageInstalls()) {
-            context.startActivity(gitHubUpdateManager.buildUnknownSourcePermissionIntent())
+        if (!appUpdateChecker.canRequestPackageInstalls()) {
+            context.startActivity(appUpdateChecker.buildUnknownSourcePermissionIntent())
             extraState.update {
-                it.copy(statusMessage = "Hãy bật 'Cho phép từ nguồn này' cho OpenSleep rồi bấm Cài đặt lại.")
+                it.copy(statusMessage = "Please enable 'Install unknown apps' for OpenSleep and retry.")
             }
             return
         }
         viewModelScope.launch {
-            gitHubUpdateManager.downloadApk(apkUrl, info.latestTag).collect { state ->
+            appUpdateChecker.downloadApk(apkUrl, info.latestTag).collect { state ->
                 extraState.update { it.copy(downloadState = state) }
                 if (state is DownloadUpdateState.ReadyToInstall) {
                     runCatching {
-                        context.startActivity(gitHubUpdateManager.buildInstallApkIntent(state.apkFile))
+                        context.startActivity(appUpdateChecker.buildInstallApkIntent(state.apkFile))
                     }.onFailure { err ->
-                        extraState.update { it.copy(statusMessage = "Không mở được trình cài đặt APK: ${err.message}") }
+                        extraState.update { it.copy(statusMessage = "Unable to open APK installer: ${err.message}") }
                     }
                 } else if (state is DownloadUpdateState.Error) {
                     extraState.update { it.copy(statusMessage = state.message) }
@@ -225,6 +274,12 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun saveCustomAlarm(alarm: AlarmConfigEntity) {
+        viewModelScope.launch {
+            sleepScheduleManager.saveCustomAlarm(alarm)
+        }
+    }
+
     fun toggleAlarm(alarm: AlarmConfigEntity, enabled: Boolean) {
         viewModelScope.launch {
             sleepScheduleManager.toggleAlarm(alarm, enabled)
@@ -242,9 +297,9 @@ class SettingsViewModel @Inject constructor(
             extraState.update { it.copy(isCalibrating = true) }
             val (supported, snr) = sleepSensing.runHardwareCalibration()
             val msg = if (supported) {
-                "Đạt chuẩn Sonar siêu âm!"
+                "Sonar 18.75 kHz SNR OK (${String.format("%.1f", snr)} dB)"
             } else {
-                "Phần cứng hạn chế >18kHz, tự dùng Passive Mode."
+                "Hardware >18kHz limited (${String.format("%.1f", snr)} dB); using Passive Mode."
             }
             extraState.update {
                 it.copy(
@@ -261,10 +316,10 @@ class SettingsViewModel @Inject constructor(
             val res = backupManager.exportToUri(uri, passphrase)
             val msg = res.fold(
                 onSuccess = {
-                    val encLabel = if (!passphrase.isNullOrBlank()) " (đã mã hóa AES-256-GCM)" else ""
-                    "Đã xuất $it phiên ngủ ra tệp JSON$encLabel."
+                    val encLabel = if (!passphrase.isNullOrBlank()) " (AES-256-GCM)" else ""
+                    "Exported $it sessions (v4 JSON$encLabel)."
                 },
-                onFailure = { "Lỗi xuất dữ liệu: ${it.message}" }
+                onFailure = { "Export failed: ${it.message}" }
             )
             extraState.update { it.copy(statusMessage = msg) }
         }
@@ -276,8 +331,8 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             val res = backupManager.importFromUri(uri, passphrase)
             val msg = res.fold(
-                onSuccess = { "Đã khôi phục $it phiên ngủ thành công." },
-                onFailure = { "Lỗi nhập dữ liệu: ${it.message}" }
+                onSuccess = { "Imported $it sleep sessions." },
+                onFailure = { "Import failed: ${it.message}" }
             )
             extraState.update { it.copy(statusMessage = msg) }
         }

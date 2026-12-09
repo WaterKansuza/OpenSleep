@@ -71,6 +71,19 @@ private:
         SonarEngine *engine;
     };
 
+    class StreamErrorCallback : public oboe::AudioStreamErrorCallback
+    {
+    public:
+        StreamErrorCallback(SonarEngine *parent, const char *label)
+            : engine(parent), streamLabel(label) {}
+        void onErrorBeforeClose(oboe::AudioStream *oboeStream, oboe::Result error) override;
+        void onErrorAfterClose(oboe::AudioStream *oboeStream, oboe::Result error) override;
+
+    private:
+        SonarEngine *engine;
+        const char *streamLabel;
+    };
+
     static constexpr int32_t kSampleRate = 48000;
     static constexpr int32_t kDecimationFactor = 480;
     static constexpr double kBasebandRate = 100.0;
@@ -81,8 +94,11 @@ private:
     std::shared_ptr<oboe::AudioStream> inputStream;
     std::unique_ptr<OutputCallback> outCallback;
     std::unique_ptr<InputCallback> inCallback;
+    std::unique_ptr<StreamErrorCallback> outErrorCallback;
+    std::unique_ptr<StreamErrorCallback> inErrorCallback;
 
     std::atomic<bool> isRunning{false};
+    std::atomic<bool> streamFailed{false};
     double carrierHz = 18750.0;
     double txPhase = 0.0;
     double rxPhase = 0.0;

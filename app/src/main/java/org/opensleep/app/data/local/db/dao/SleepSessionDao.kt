@@ -68,11 +68,26 @@ interface SleepSessionDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertNotes(notes: List<SleepNoteEntity>)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertNote(note: SleepNoteEntity): Long
+
     @Query("SELECT * FROM sleep_note ORDER BY displayOrder ASC")
     fun observeAllNotes(): Flow<List<SleepNoteEntity>>
 
+    @Query("SELECT * FROM sleep_note ORDER BY displayOrder ASC")
+    suspend fun getAllNotes(): List<SleepNoteEntity>
+
+    @Query("SELECT * FROM sleep_note WHERE name = :name LIMIT 1")
+    suspend fun getNoteByName(name: String): SleepNoteEntity?
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun attachNoteToSession(crossRef: SessionNoteCrossRef)
+
+    @Query("SELECT * FROM session_note_cross_ref")
+    fun observeAllSessionNoteCrossRefs(): Flow<List<SessionNoteCrossRef>>
+
+    @Query("SELECT * FROM session_note_cross_ref")
+    suspend fun getAllSessionNoteCrossRefs(): List<SessionNoteCrossRef>
 
     @Query("""
         SELECT n.* FROM sleep_note n
@@ -88,6 +103,17 @@ interface SleepSessionDao {
     @Query("SELECT * FROM mood_entry WHERE dateEpochDay BETWEEN :startEpochDay AND :endEpochDay")
     suspend fun getMoodsInRange(startEpochDay: Long, endEpochDay: Long): List<MoodEntryEntity>
 
+    @Query("SELECT * FROM mood_entry WHERE dateEpochDay BETWEEN :startEpochDay AND :endEpochDay")
+    fun observeMoodsInRange(startEpochDay: Long, endEpochDay: Long): Flow<List<MoodEntryEntity>>
+
+    @Query("""
+        SELECT se.* FROM sound_event se
+        INNER JOIN sleep_session ss ON se.sessionId = ss.id
+        WHERE ss.referenceDateEpochDay BETWEEN :startEpochDay AND :endEpochDay
+        ORDER BY se.offsetSeconds ASC
+    """)
+    fun observeSoundEventsInRange(startEpochDay: Long, endEpochDay: Long): Flow<List<SoundEventEntity>>
+
     @Query("SELECT * FROM mood_entry WHERE sessionId = :sessionId ORDER BY createdAtMs DESC LIMIT 1")
     suspend fun getMoodForSession(sessionId: Long): MoodEntryEntity?
 
@@ -96,4 +122,10 @@ interface SleepSessionDao {
 
     @Query("SELECT * FROM dream_journal WHERE sessionId = :sessionId ORDER BY createdAtMs DESC LIMIT 1")
     suspend fun getDreamForSession(sessionId: Long): DreamJournalEntity?
+
+    @Query("SELECT * FROM dream_journal ORDER BY createdAtMs DESC")
+    fun observeAllDreams(): Flow<List<DreamJournalEntity>>
+
+    @Query("SELECT * FROM sleep_session WHERE isIncomplete = 1")
+    suspend fun getIncompleteSessions(): List<SleepSessionEntity>
 }

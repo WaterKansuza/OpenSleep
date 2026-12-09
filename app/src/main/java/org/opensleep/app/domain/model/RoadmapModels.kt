@@ -1,5 +1,62 @@
 package org.opensleep.app.domain.model
 
+import org.opensleep.app.data.local.db.NoteImpactType
+
+enum class Chronotype {
+    EARLY,
+    INTERMEDIATE,
+    LATE,
+    NIGHT_OWL
+}
+
+enum class ChronotypeSource {
+    AUTO_14D,
+    QUIZ,
+    MANUAL
+}
+
+data class ChronotypeAssessment(
+    val chronotype: Chronotype,
+    val source: ChronotypeSource,
+    val midpointMinutesOfDay: Int,
+    val idealBedtimeMin: Int,
+    val idealWakeMin: Int,
+    val sampleNights: Int
+)
+
+data class AnchorSleepWindow(
+    val enabled: Boolean,
+    val startMin: Int,
+    val endMin: Int,
+    val isOverlappingPlannedSleep: Boolean
+)
+
+data class LightExposureGuidance(
+    val avoidBrightLightStartMin: Int,
+    val seekBrightLightStartMin: Int,
+    val seekBrightLightEndMin: Int
+)
+
+data class StrategicNapAdvice(
+    val recommendedDurationMin: Int,
+    val windowStartMin: Int,
+    val windowEndMin: Int,
+    val cutoffBeforeBedMin: Int,
+    val isTooCloseToBedtime: Boolean,
+    val reasonKey: String
+)
+
+data class SleepNoteImpact(
+    val noteId: Long,
+    val noteName: String,
+    val impactType: NoteImpactType,
+    val sessionCount: Int,
+    val avgSleepMinutes: Int,
+    val avgEfficiencyPct: Int?,
+    val avgEnergyScore: Float?,
+    val deltaSleepMinutesVsBaseline: Int
+)
+
 enum class RecoveryStrategy {
     MAINTAIN,
     MICRO_REPAY,
@@ -40,7 +97,13 @@ data class BedtimeRecommendation(
     /** Kế hoạch trả nợ ngủ chi tiết — null trước khi tính xong. */
     val recoveryPlan: RecoveryPlan? = null,
     /** Giờ lên giường ĐÃ cộng thêm thời gian đi ngủ sớm theo kế hoạch trả nợ (phút trong ngày). */
-    val adjustedBedtimeMinutesOfDay: Int = recommendedBedtimeMinutesOfDay
+    val adjustedBedtimeMinutesOfDay: Int = recommendedBedtimeMinutesOfDay,
+    val repaymentPlanDays: List<RepaymentDayStep> = emptyList(),
+    val caffeineCutoffMinutesOfDay: Int? = null,
+    val lightGuidance: LightExposureGuidance? = null,
+    val strategicNap: StrategicNapAdvice? = null,
+    val anchorWindow: AnchorSleepWindow? = null,
+    val isWorkNightApplied: Boolean = false
 )
 
 data class SleepQualityMetrics(
@@ -77,7 +140,8 @@ data class SleepRegularitySummary(
     val wakeVariabilityMin: Int,
     val durationVariabilityMin: Int,
     val weekendShiftMin: Int?,
-    val nightlyPoints: List<RegularityNightPoint>
+    val nightlyPoints: List<RegularityNightPoint>,
+    val socialJetlagMinutes: Int? = weekendShiftMin
 )
 
 data class SleepHealthReport(
@@ -111,7 +175,8 @@ enum class SleepWarningType {
     IRREGULAR_SCHEDULE,
     FRAGMENTED_SLEEP,
     LOW_RESTORATION,
-    NOCTURNAL_SOUND_SIGNAL
+    NOCTURNAL_SOUND_SIGNAL,
+    HIGH_DEBT_SAFETY
 }
 
 data class SleepHealthWarning(

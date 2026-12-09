@@ -1,12 +1,16 @@
 package org.opensleep.app.ui.theme
 
-import android.graphics.Typeface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
+import org.opensleep.app.R
 import org.opensleep.app.data.local.db.SleepStage
 
 object SleepPalette {
@@ -61,11 +65,32 @@ val OpenSleepDarkColorScheme = darkColorScheme(
     onError            = Color(0xFF0A0A0A)
 )
 
+@OptIn(ExperimentalTextApi::class)
 fun resolveFontFamily(fontKey: String): FontFamily = when (fontKey) {
-    "be_vietnam_pro" -> FontFamily(Typeface.create("sans-serif", Typeface.NORMAL))
-    "nunito"         -> FontFamily(Typeface.create("sans-serif-light", Typeface.NORMAL))
-    "serif"          -> FontFamily.Serif
-    else             -> FontFamily.SansSerif
+    "be_vietnam_pro" -> FontFamily(
+        Font(R.font.be_vietnam_pro_regular, FontWeight.Normal),
+        Font(R.font.be_vietnam_pro_semibold, FontWeight.SemiBold),
+        Font(R.font.be_vietnam_pro_bold, FontWeight.Bold)
+    )
+    "nunito" -> FontFamily(
+        Font(
+            R.font.nunito_variable,
+            FontWeight.Normal,
+            variationSettings = FontVariation.Settings(FontVariation.weight(400))
+        ),
+        Font(
+            R.font.nunito_variable,
+            FontWeight.SemiBold,
+            variationSettings = FontVariation.Settings(FontVariation.weight(600))
+        ),
+        Font(
+            R.font.nunito_variable,
+            FontWeight.Bold,
+            variationSettings = FontVariation.Settings(FontVariation.weight(700))
+        )
+    )
+    "serif" -> FontFamily.Serif
+    else -> FontFamily.SansSerif
 }
 
 fun buildOpenSleepTypography(fontKey: String): Typography {

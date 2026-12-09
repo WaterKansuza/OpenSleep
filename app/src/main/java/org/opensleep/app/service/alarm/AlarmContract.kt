@@ -7,5 +7,8 @@ object AlarmContract {
     const val EXTRA_IS_SNOOZE = "extra_is_snooze"
 
     const val ACTION_BEDTIME_REMINDER = "org.opensleep.app.ACTION_BEDTIME_REMINDER"
+    const val ACTION_SNOOZE_WIND_DOWN = "org.opensleep.app.ACTION_SNOOZE_WIND_DOWN"
+    const val ACTION_CAFFEINE_CUTOFF = "org.opensleep.app.ACTION_CAFFEINE_CUTOFF"
     const val EXTRA_BEDTIME_LABEL = "extra_bedtime_label"
+    const val EXTRA_CAFFEINE_LABEL = "extra_caffeine_label"
 }

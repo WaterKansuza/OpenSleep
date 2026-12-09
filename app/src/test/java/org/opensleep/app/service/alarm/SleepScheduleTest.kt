@@ -33,6 +33,8 @@ private class FakeAlarmClockPort : AlarmClockPort {
     val cancelledSmartWindows = mutableListOf<Long>()
     val reminders = mutableListOf<ScheduledReminderCall>()
     var reminderCancelCount = 0
+    val caffeineReminders = mutableListOf<ScheduledReminderCall>()
+    var caffeineCancelCount = 0
 
     override fun canScheduleExact(): Boolean = true
 
@@ -58,6 +60,14 @@ private class FakeAlarmClockPort : AlarmClockPort {
 
     override fun cancelBedtimeReminder() {
         reminderCancelCount++
+    }
+
+    override fun scheduleCaffeineCutoffReminder(triggerTimeMs: Long, bedtimeLabel: String) {
+        caffeineReminders += ScheduledReminderCall(triggerTimeMs, bedtimeLabel)
+    }
+
+    override fun cancelCaffeineCutoffReminder() {
+        caffeineCancelCount++
     }
 }
 
@@ -180,16 +190,16 @@ class SleepScheduleTest {
         )
         val manager = buildManager(clock, alarmStore, recordRepo, prefsSource, now)
 
-        // With 0 debt: base bedtime 22:15 -> reminder at 21:45
+        // With 0 debt: base bedtime 22:15 -> reminder at 21:30 (default 45m wind-down lead)
         manager.syncBedtimeReminder(today)
         assertEquals("22:15", clock.reminders.last().bedtimeLabel)
         val initialReminderTime = Instant.ofEpochMilli(clock.reminders.last().triggerTimeMs)
             .atZone(ZoneOffset.UTC)
             .toLocalTime()
         assertEquals(21, initialReminderTime.hour)
-        assertEquals(45, initialReminderTime.minute)
+        assertEquals(30, initialReminderTime.minute)
 
-        // Log 6h real sleep (120m MILD debt -> -15m extra bedtime -> 22:00 adjusted -> 21:30 reminder)
+        // Log 6h real sleep (120m MILD debt -> -15m extra bedtime -> 22:00 adjusted -> 21:15 reminder)
         //Note: onDebtRecalculated hook invokes syncBedtimeReminder() using nowProvider().toLocalDate()
         recordRepo.logManualSession(
             epochDay = today.toEpochDay(),
@@ -208,7 +218,7 @@ class SleepScheduleTest {
             .atZone(ZoneOffset.UTC)
             .toLocalTime()
         assertEquals(21, updatedTime.hour)
-        assertEquals(30, updatedTime.minute)
+        assertEquals(15, updatedTime.minute)
     }
 
     @Test

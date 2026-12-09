@@ -9,6 +9,7 @@ import android.net.Uri
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.opensleep.app.R
 import org.opensleep.app.data.local.db.SessionType
 import org.opensleep.app.data.local.db.entity.SleepSessionEntity
 import org.opensleep.app.domain.engine.SleepInsightsEngine
@@ -17,84 +18,124 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class SleepReportExporter @Inject constructor(
-    @ApplicationContext private val context: Context,
-    private val insightsEngine: SleepInsightsEngine
+class SleepReportExporter private constructor(
+    private val context: Context?,
+    private val insightsEngine: SleepInsightsEngine,
+    @Suppress("UNUSED_PARAMETER") internalMarker: Int
 ) {
+    @Inject
+    constructor(
+        @ApplicationContext context: Context,
+        insightsEngine: SleepInsightsEngine
+    ) : this(context as Context?, insightsEngine, 0)
+
+    companion object {
+        internal fun createForTest(insightsEngine: SleepInsightsEngine): SleepReportExporter =
+            SleepReportExporter(null, insightsEngine, 0)
+    }
+
+    internal fun buildCsvContent(
+        report: SleepHealthReport,
+        realSessions: List<SleepSessionEntity>,
+        headerRow: String = "Date,Source,WakeMode,AsleepTime,WakeTime,TST_Min,TIB_Min,SOL_Min,WASO_Min,Efficiency_Pct,Rating",
+        noDataToken: String = "No_Data",
+        summaryLine: String = "\n# OpenSleep Report,${report.rangeLabel},Coverage ${report.validNightsCount}/${report.totalDays},Avg ${report.avgSleepMinutes} min,Non-diagnostic wellness heuristic\n"
+    ): Pair<String, Int> {
+        val timeFmt = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
+        val byDay = realSessions
+            .filter { it.sessionType == SessionType.NIGHT && !it.isIncomplete && !it.isDemo }
+            .groupBy { it.referenceDateEpochDay }
+
+        val sb = StringBuilder()
+        sb.append('\uFEFF')
+        sb.append(headerRow).append('\n')
+
+        var rowCount = 0
+        for (day in report.startEpochDay..report.endEpochDay) {
+            val dateStr = LocalDate.ofEpochDay(day).toString()
+            val main = byDay[day]?.maxByOrNull { it.sleepDurationMs }
+            if (main == null) {
+                sb.append("$dateStr,$noDataToken,,,,,,,,,\n")
+            } else {
+                val metrics = insightsEngine.computeNightMetrics(main)
+                val offset = ZoneOffset.ofTotalSeconds(main.zoneOffsetSeconds)
+                val asleepStr = Instant.ofEpochMilli(main.asleepTimeMs)
+                    .atOffset(offset)
+                    .toLocalTime()
+                    .format(timeFmt)
+                val wakeStr = Instant.ofEpochMilli(main.wakeUpTimeMs)
+                    .atOffset(offset)
+                    .toLocalTime()
+                    .format(timeFmt)
+                sb.append(
+                    listOf(
+                        dateStr,
+                        main.trackingMode.name,
+                        main.wakeMode.name,
+                        asleepStr,
+                        wakeStr,
+                        metrics.tstMinutes,
+                        metrics.tibMinutes,
+                        metrics.solMinutes ?: "",
+                        metrics.wasoMinutes ?: "",
+                        metrics.sleepEfficiencyPct ?: "",
+                        main.sleepRating ?: ""
+                    ).joinToString(",")
+                ).append('\n')
+                rowCount++
+            }
+        }
+        sb.append(summaryLine)
+        return sb.toString() to rowCount
+    }
+
     suspend fun exportCsvToUri(
         targetUri: Uri,
         report: SleepHealthReport,
         realSessions: List<SleepSessionEntity>
     ): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
-            val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
-            val byDay = realSessions
-                .filter { it.sessionType == SessionType.NIGHT && !it.isIncomplete }
-                .groupBy { it.referenceDateEpochDay }
+            val ctx = requireNotNull(context) { "Android Context required for CSV export" }
+            val header = ctx.getString(R.string.export_csv_header)
+            val noData = ctx.getString(R.string.export_csv_no_data)
+            val summary = "\n" + ctx.getString(
+                R.string.export_csv_summary,
+                report.rangeLabel,
+                report.validNightsCount,
+                report.totalDays,
+                report.avgSleepMinutes
+            ) + "\n"
 
-            val sb = StringBuilder()
-            sb.append('\uFEFF')
-            sb.append("Ngay,Nguon_Do,Che_Do_Thuc,Gio_Thi_Giac,Gio_Day," + "TST_Phut,TIB_Phut,SOL_Phut,WASO_Phut,Hieu_Suat_Pct,Danh_Gia\n")
-
-            var rowCount = 0
-            for (day in report.startEpochDay..report.endEpochDay) {
-                val dateStr = LocalDate.ofEpochDay(day).toString()
-                val main = byDay[day]?.maxByOrNull { it.sleepDurationMs }
-            
-                if (main == null) {
-                    sb.append("${dateStr},Khong_Co_Du_Lieu,,,,,,,,,\n")
-                } else {
-                    val metrics = insightsEngine.computeNightMetrics(main)
-            
-                    val offset = ZoneOffset.ofTotalSeconds(main.zoneOffsetSeconds)
-            
-                    val asleepStr = Instant.ofEpochMilli(main.asleepTimeMs)
-                        .atOffset(offset)
-                        .toLocalTime()
-                        .format(timeFmt)
-            
-                    val wakeStr = Instant.ofEpochMilli(main.wakeUpTimeMs)
-                        .atOffset(offset)
-                        .toLocalTime()
-                        .format(timeFmt)
-            
-                    sb.append(
-                        listOf(
-                            dateStr,
-                            main.trackingMode.name,
-                            main.wakeMode.name,
-                            asleepStr,
-                            wakeStr,
-                            metrics.tstMinutes,
-                            metrics.tibMinutes,
-                            metrics.solMinutes ?: "",
-                            metrics.wasoMinutes ?: "",
-                            metrics.sleepEfficiencyPct ?: "",
-                            main.sleepRating ?: ""
-                        ).joinToString(",")
-                    )
-            
-                    sb.append('\n')
-                    rowCount++
-                }
-            }
-
-sb.append(
-    "\n# OpenSleep Report,${report.rangeLabel}," +
-        "Do_Phu ${report.validNightsCount}/${report.totalDays}," +
-        "TB ${report.avgSleepMinutes} phut\n"
-)
-
-            context.contentResolver.openOutputStream(targetUri)?.use { os ->
-                os.write(sb.toString().toByteArray(Charsets.UTF_8))
-            } ?: error("Không thể mở tệp CSV để ghi")
-
+            val (csvText, rowCount) = buildCsvContent(report, realSessions, header, noData, summary)
+            ctx.contentResolver.openOutputStream(targetUri)?.use { os ->
+                os.write(csvText.toByteArray(Charsets.UTF_8))
+            } ?: error("Unable to open CSV output stream")
             rowCount
         }
+    }
+
+    internal fun buildNightRowLines(
+        report: SleepHealthReport,
+        realSessions: List<SleepSessionEntity>
+    ): List<String> {
+        return realSessions
+            .filter {
+                it.sessionType == SessionType.NIGHT &&
+                    !it.isIncomplete &&
+                    !it.isDemo &&
+                    it.referenceDateEpochDay in report.startEpochDay..report.endEpochDay
+            }
+            .sortedByDescending { it.referenceDateEpochDay }
+            .map { s ->
+                val dStr = LocalDate.ofEpochDay(s.referenceDateEpochDay).toString()
+                val m = insightsEngine.computeNightMetrics(s)
+                "$dStr | ${s.trackingMode.name} | ${m.tstMinutes / 60}h${m.tstMinutes % 60}m | SE ${m.sleepEfficiencyPct ?: "--"}%"
+            }
     }
 
     suspend fun exportPdfToUri(
@@ -103,89 +144,137 @@ sb.append(
         realSessions: List<SleepSessionEntity>
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
+            val ctx = requireNotNull(context) { "Android Context required for PDF export" }
             val document = PdfDocument()
-            val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
-            val page = document.startPage(pageInfo)
-            val canvas = page.canvas
+            try {
+                val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.BLACK
+                    textSize = 18f
+                    typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                }
+                val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.DKGRAY
+                    textSize = 13f
+                    typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                }
+                val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.BLACK
+                    textSize = 11f
+                    typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+                }
+                val mutedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.GRAY
+                    textSize = 9.5f
+                }
 
-            val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.BLACK
-                textSize = 20f
-                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            }
-            val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.DKGRAY
-                textSize = 13f
-                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            }
-            val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.BLACK
-                textSize = 11f
-                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-            }
-            val mutedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.GRAY
-                textSize = 10f
-            }
+                val left = 40f
+                val pageWidth = 595
+                val pageHeight = 842
+                val maxBodyY = 775f
+                val footerText = ctx.getString(R.string.export_pdf_disclaimer)
 
-            var y = 48f
-            val left = 40f
+                var pageNumber = 1
+                var page = document.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
+                var canvas = page.canvas
+                var y = 48f
 
-            canvas.drawText("OpenSleep - Báo cáo sức khỏe giấc ngủ", left, y, titlePaint)
-            y += 22f
-            canvas.drawText(
-                "Khoảng thời gian: ${report.rangeLabel} (${LocalDate.ofEpochDay(report.startEpochDay)} -> ${LocalDate.ofEpochDay(report.endEpochDay)})",
-                left, y, bodyPaint
-            )
-            y += 16f
-            canvas.drawText("Độ phủ dữ liệu thật: ${report.validNightsCount}/${report.totalDays} đêm (${report.coveragePct}%)", left, y, bodyPaint)
-            y += 26f
+                fun finishCurrentPage() {
+                    canvas.drawText(footerText, left, 805f, mutedPaint)
+                    canvas.drawText("${ctx.getString(R.string.export_pdf_page)} $pageNumber", 515f, 805f, mutedPaint)
+                    document.finishPage(page)
+                }
 
-            canvas.drawText("1. Tổng quan thời lượng & chất lượng (Ước tính từ cảm biến)", left, y, headerPaint)
-            y += 18f
-            canvas.drawText("• Ngủ trung bình/đêm: ${report.avgSleepMinutes / 60}h ${report.avgSleepMinutes % 60}p | Trung vị: ${report.medianSleepMinutes / 60}h ${report.medianSleepMinutes % 60}p", left, y, bodyPaint)
-            y += 16f
-            canvas.drawText("• Hiệu suất ngủ TB: ${report.avgEfficiencyPct?.let { "${it}%" } ?: "--"} | SOL TB: ${report.avgSolMinutes?.let { "${it}p" } ?: "--"} | WASO TB: ${report.avgWasoMinutes?.let { "${it}p" } ?: "--"}", left, y, bodyPaint)
-            y += 16f
-            canvas.drawText("• Nguồn dữ liệu: ${report.dominantSourceLabel}", left, y, bodyPaint)
-            y += 26f
+                fun startNextPage() {
+                    finishCurrentPage()
+                    pageNumber++
+                    page = document.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
+                    canvas = page.canvas
+                    y = 48f
+                    canvas.drawText(ctx.getString(R.string.export_pdf_cont_header), left, y, headerPaint)
+                    y += 22f
+                }
 
-            canvas.drawText("2. Độ đều đặn nhịp ngủ", left, y, headerPaint)
-            y += 18f
-            val reg = report.regularity
-            canvas.drawText("• Giờ ngủ tiêu biểu: ${reg.typicalBedtimeLabel} (±${reg.bedtimeVariabilityMin}p)", left, y, bodyPaint)
-            y += 16f
-            canvas.drawText("• Giờ dậy tiêu biểu: ${reg.typicalWakeLabel} (±${reg.wakeVariabilityMin}p) | Điểm giữa giấc: ${reg.sleepMidpointLabel}", left, y, bodyPaint)
-            y += 16f
-            reg.weekendShiftMin?.let { shift ->
-                canvas.drawText("• Chênh lệch cuối tuần so với ngày thường: ${shift} phút", left, y, bodyPaint)
+                canvas.drawText(ctx.getString(R.string.export_pdf_title), left, y, titlePaint)
+                y += 22f
+                canvas.drawText(
+                    ctx.getString(
+                        R.string.export_pdf_range,
+                        report.rangeLabel,
+                        LocalDate.ofEpochDay(report.startEpochDay).toString(),
+                        LocalDate.ofEpochDay(report.endEpochDay).toString()
+                    ),
+                    left, y, bodyPaint
+                )
                 y += 16f
+                canvas.drawText(
+                    ctx.getString(R.string.export_pdf_coverage, report.validNightsCount, report.totalDays, report.coveragePct),
+                    left, y, bodyPaint
+                )
+                y += 26f
+
+                canvas.drawText(ctx.getString(R.string.export_pdf_section_overview), left, y, headerPaint)
+                y += 18f
+                canvas.drawText(
+                    ctx.getString(
+                        R.string.export_pdf_avg_med,
+                        report.avgSleepMinutes / 60,
+                        report.avgSleepMinutes % 60,
+                        report.medianSleepMinutes / 60,
+                        report.medianSleepMinutes % 60
+                    ),
+                    left, y, bodyPaint
+                )
+                y += 16f
+                canvas.drawText(
+                    ctx.getString(
+                        R.string.export_pdf_eff_sol_waso,
+                        report.avgEfficiencyPct?.let { "$it%" } ?: "--",
+                        report.avgSolMinutes?.let { "${it}m" } ?: "--",
+                        report.avgWasoMinutes?.let { "${it}m" } ?: "--"
+                    ),
+                    left, y, bodyPaint
+                )
+                y += 16f
+                canvas.drawText(ctx.getString(R.string.export_pdf_sources, report.dominantSourceLabel), left, y, bodyPaint)
+                y += 26f
+
+                canvas.drawText(ctx.getString(R.string.export_pdf_section_regularity), left, y, headerPaint)
+                y += 18f
+                val reg = report.regularity
+                canvas.drawText(
+                    ctx.getString(R.string.export_pdf_bedtime_var, reg.typicalBedtimeLabel, reg.bedtimeVariabilityMin),
+                    left, y, bodyPaint
+                )
+                y += 16f
+                canvas.drawText(
+                    ctx.getString(R.string.export_pdf_wake_mid, reg.typicalWakeLabel, reg.wakeVariabilityMin, reg.sleepMidpointLabel),
+                    left, y, bodyPaint
+                )
+                y += 16f
+                reg.socialJetlagMinutes?.let { shift ->
+                    canvas.drawText(ctx.getString(R.string.export_pdf_social_jetlag, shift), left, y, bodyPaint)
+                    y += 16f
+                }
+                y += 12f
+
+                canvas.drawText(ctx.getString(R.string.export_pdf_section_nights), left, y, headerPaint)
+                y += 18f
+                val nightRows = buildNightRowLines(report, realSessions)
+                nightRows.forEach { line ->
+                    if (y > maxBodyY) {
+                        startNextPage()
+                    }
+                    canvas.drawText(line, left, y, bodyPaint)
+                    y += 15f
+                }
+
+                finishCurrentPage()
+                ctx.contentResolver.openOutputStream(targetUri)?.use { os ->
+                    document.writeTo(os)
+                } ?: error("Unable to open PDF output stream")
+            } finally {
+                document.close()
             }
-            y += 12f
-
-            canvas.drawText("3. Chi tiết các đêm gần nhất", left, y, headerPaint)
-            y += 18f
-            val nightRows = realSessions
-                .filter { it.sessionType == SessionType.NIGHT && !it.isIncomplete && it.referenceDateEpochDay in report.startEpochDay..report.endEpochDay }
-                .sortedByDescending { it.referenceDateEpochDay }
-                .take(18)
-
-            nightRows.forEach { s ->
-                val dStr = LocalDate.ofEpochDay(s.referenceDateEpochDay).toString()
-                val m = insightsEngine.computeNightMetrics(s)
-                val line = "${dStr} | ${s.trackingMode.name} | Ngủ ${m.tstMinutes / 60}h${m.tstMinutes % 60}p | SE ${m.sleepEfficiencyPct ?: "--"}%"
-                canvas.drawText(line, left, y, bodyPaint)
-                y += 15f
-            }
-
-            y = 805f
-            canvas.drawText("Ghi chú: Báo cáo được tạo cục bộ 100% offline. Các chỉ số giai đoạn là ước tính tham khảo, không thay thế chẩn đoán y khoa.", left, y, mutedPaint)
-
-            document.finishPage(page)
-            context.contentResolver.openOutputStream(targetUri)?.use { os ->
-                document.writeTo(os)
-            } ?: error("Không thể mở tệp PDF để ghi")
-            document.close()
         }
     }
 }

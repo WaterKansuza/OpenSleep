@@ -82,8 +82,11 @@ bool SonarEngine::start(double carrierFreqHz)
     breathHighPass.configureHighPass(kBasebandRate, 0.10);
     breathLowPass.configureLowPass(kBasebandRate, 0.55);
 
+    streamFailed.store(false);
     outCallback = std::make_unique<OutputCallback>(this);
     inCallback = std::make_unique<InputCallback>(this);
+    outErrorCallback = std::make_unique<StreamErrorCallback>(this, "Output");
+    inErrorCallback = std::make_unique<StreamErrorCallback>(this, "Input");
 
     oboe::AudioStreamBuilder outBuilder;
     outBuilder.setDirection(oboe::Direction::Output)
@@ -94,7 +97,8 @@ bool SonarEngine::start(double carrierFreqHz)
         ->setSampleRate(kSampleRate)
         ->setUsage(oboe::Usage::Media)
         ->setContentType(oboe::ContentType::Sonification)
-        ->setDataCallback(outCallback.get());
+        ->setDataCallback(outCallback.get())
+        ->setErrorCallback(outErrorCallback.get());
 
     if (outBuilder.openStream(outputStream) != oboe::Result::OK)
     {
@@ -110,7 +114,8 @@ bool SonarEngine::start(double carrierFreqHz)
         ->setChannelCount(oboe::ChannelCount::Mono)
         ->setSampleRate(kSampleRate)
         ->setInputPreset(oboe::InputPreset::Unprocessed)
-        ->setDataCallback(inCallback.get());
+        ->setDataCallback(inCallback.get())
+        ->setErrorCallback(inErrorCallback.get());
 
     if (inBuilder.openStream(inputStream) != oboe::Result::OK)
     {
@@ -169,6 +174,22 @@ void SonarEngine::stop()
     }
     outCallback.reset();
     inCallback.reset();
+    outErrorCallback.reset();
+    inErrorCallback.reset();
+}
+
+void SonarEngine::StreamErrorCallback::onErrorBeforeClose(
+    oboe::AudioStream *, oboe::Result error)
+{
+    LOGE("Oboe %s stream error before close: %s", streamLabel, oboe::convertToText(error));
+    engine->streamFailed.store(true, std::memory_order_release);
+    engine->isRunning.store(false, std::memory_order_release);
+}
+
+void SonarEngine::StreamErrorCallback::onErrorAfterClose(
+    oboe::AudioStream *, oboe::Result error)
+{
+    LOGE("Oboe %s stream closed due to error: %s", streamLabel, oboe::convertToText(error));
 }
 
 oboe::DataCallbackResult SonarEngine::OutputCallback::onAudioReady(
@@ -284,6 +305,10 @@ bool SonarEngine::popRingSample(IQBasebandSample &out)
 
 SonarMetrics SonarEngine::pollAndProcessMetrics()
 {
+    if (streamFailed.load(std::memory_order_acquire))
+    {
+        return SonarMetrics{0.0f, 0.0f, 0.0f, 0.0f, -99.0f, 0.0f};
+    }
     IQBasebandSample sample{};
     double maxMotionImpulse = 0.0;
     double motionEnergySum = 0.0;

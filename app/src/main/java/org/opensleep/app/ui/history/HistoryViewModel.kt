@@ -11,14 +11,21 @@ import org.opensleep.app.core.util.SleepReportExporter
 import org.opensleep.app.data.local.db.SessionType
 import org.opensleep.app.data.local.db.WakeMode
 import org.opensleep.app.data.local.db.entity.DailySleepDebtSnapshotEntity
+import org.opensleep.app.data.local.db.entity.DreamJournalEntity
+import org.opensleep.app.data.local.db.entity.MoodEntryEntity
+import org.opensleep.app.data.local.db.entity.SessionNoteCrossRef
 import org.opensleep.app.data.local.db.entity.SleepEpochEntity
+import org.opensleep.app.data.local.db.entity.SleepNoteEntity
 import org.opensleep.app.data.local.db.entity.SleepSessionEntity
 import org.opensleep.app.data.local.db.entity.SoundEventEntity
+import org.opensleep.app.data.local.db.entity.UserSleepProfileEntity
 import org.opensleep.app.data.repository.SleepRecordRepository
 import org.opensleep.app.data.repository.UserPreferencesRepository
+import org.opensleep.app.data.repository.UserPreferencesState
 import org.opensleep.app.domain.engine.SleepInsightsEngine
 import org.opensleep.app.domain.model.SleepHealthReport
 import org.opensleep.app.domain.model.SleepHealthWarning
+import org.opensleep.app.domain.model.SleepNoteImpact
 import org.opensleep.app.domain.model.SleepQualityMetrics
 import java.time.LocalDate
 import javax.inject.Inject
@@ -38,11 +45,16 @@ data class HistoryUiState(
     val selectedEpochs: List<SleepEpochEntity> = emptyList(),
     val selectedSoundEvents: List<SoundEventEntity> = emptyList(),
     val debtSnapshots14Days: List<DailySleepDebtSnapshotEntity> = emptyList(),
+    val missingDebtEpochDays: Set<Long> = emptySet(),
+    val debtConfidencePct: Int = 0,
     val reportRange: ReportRangeOption = ReportRangeOption.LAST_7_DAYS,
     val customStartEpochDay: Long = LocalDate.now().minusDays(13).toEpochDay(),
     val customEndEpochDay: Long = LocalDate.now().toEpochDay(),
     val healthReport: SleepHealthReport? = null,
     val warnings: List<SleepHealthWarning> = emptyList(),
+    val dreamSearchQuery: String = "",
+    val dreams: List<DreamJournalEntity> = emptyList(),
+    val noteImpacts: List<SleepNoteImpact> = emptyList(),
     val exportStatusMessage: String? = null
 )
 
@@ -60,6 +72,7 @@ class HistoryViewModel @Inject constructor(
     private val customBoundsFlow = MutableStateFlow(
         (todayEpochFlow.value - 13) to todayEpochFlow.value
     )
+    private val dreamSearchQueryFlow = MutableStateFlow("")
     private val exportStatusFlow = MutableStateFlow<String?>(null)
 
     fun refreshTodayIfNeeded() {
@@ -89,6 +102,22 @@ class HistoryViewModel @Inject constructor(
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
+    private val journalAndHabitsFlow = combine(
+        sleepRecordRepository.observeAllDreams(),
+        dreamSearchQueryFlow,
+        sleepRecordRepository.observeAllNotes(),
+        sleepRecordRepository.observeAllSessionNoteCrossRefs()
+    ) { dreams, query, notes, crossRefs ->
+        val filteredDreams = if (query.isBlank()) {
+            dreams
+        } else {
+            val q = query.trim().lowercase()
+            dreams.filter { it.content.lowercase().contains(q) }
+        }
+        JournalAndNotesBundle(query, filteredDreams, notes, crossRefs)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
     val uiState: StateFlow<HistoryUiState> = todayEpochFlow.flatMapLatest { todayEpoch ->
         combine(
             sleepRecordRepository.observeSessionsInRange(todayEpoch - 89, todayEpoch),
@@ -99,14 +128,17 @@ class HistoryViewModel @Inject constructor(
             detailFlow,
             reportRangeFlow,
             customBoundsFlow,
-            exportStatusFlow
+            exportStatusFlow,
+            sleepRecordRepository.observeMoodsInRange(todayEpoch - 89, todayEpoch),
+            sleepRecordRepository.observeSoundEventsInRange(todayEpoch - 6, todayEpoch),
+            journalAndHabitsFlow
         ) { array ->
             @Suppress("UNCHECKED_CAST")
             val sessions90 = array[0] as List<SleepSessionEntity>
-            val profile = array[1] as org.opensleep.app.data.local.db.entity.UserSleepProfileEntity
+            val profile = array[1] as UserSleepProfileEntity
             @Suppress("UNCHECKED_CAST")
             val snapshots = array[2] as List<DailySleepDebtSnapshotEntity>
-            val prefs = array[3] as org.opensleep.app.data.repository.UserPreferencesState
+            val prefs = array[3] as UserPreferencesState
             val selDay = array[4] as Long
             @Suppress("UNCHECKED_CAST")
             val detail = array[5] as Triple<SleepSessionEntity?, List<SleepEpochEntity>, List<SoundEventEntity>>
@@ -114,6 +146,11 @@ class HistoryViewModel @Inject constructor(
             @Suppress("UNCHECKED_CAST")
             val customBounds = array[7] as Pair<Long, Long>
             val exportMsg = array[8] as String?
+            @Suppress("UNCHECKED_CAST")
+            val moods90 = array[9] as List<MoodEntryEntity>
+            @Suppress("UNCHECKED_CAST")
+            val sounds7d = array[10] as List<SoundEventEntity>
+            val journalBundle = array[11] as JournalAndNotesBundle
 
             val targetNeed = sleepRecordRepository.resolveActiveSleepNeedMinutes(profile)
 
@@ -134,6 +171,11 @@ class HistoryViewModel @Inject constructor(
                 )
             }
 
+            val missingDebtDays = ((todayEpoch - 13)..todayEpoch).filter { day ->
+                sessionsByDay[day].orEmpty().none { !it.isDemo && !it.isIncomplete && it.sleepDurationMs > 0L }
+            }.toSet()
+            val debtConfPct = (((14 - missingDebtDays.size) / 14f) * 100f).toInt().coerceIn(0, 100)
+
             val selectedSession = detail.first
             val selectedIsDemo = selectedSession?.isDemo == true
             val qualityMetrics = selectedSession?.let {
@@ -153,13 +195,8 @@ class HistoryViewModel @Inject constructor(
             }
 
             val latestDebt = snapshots.lastOrNull()?.cumulativeDebtMinutes ?: 0
-            val sessions7d = sessions90.filter {
-                it.referenceDateEpochDay in (todayEpoch - 6)..todayEpoch
-            }
-            val moods7d = sleepRecordRepository.getMoodsInRange(todayEpoch - 6, todayEpoch)
-            val soundMap7d = sleepRecordRepository.getSoundEventsBySession(
-                sessions7d.filter { !it.isDemo && !it.isIncomplete }.map { it.id }
-            )
+            val moods7d = moods90.filter { it.dateEpochDay in (todayEpoch - 6)..todayEpoch }
+            val soundMap7d = sounds7d.groupBy { it.sessionId }
 
             val periodInsights = insightsEngine.buildPeriodInsights(
                 sessions90 = sessions90,
@@ -171,7 +208,15 @@ class HistoryViewModel @Inject constructor(
                 todayEpochDay = todayEpoch,
                 targetSleepMinutes = targetNeed,
                 latestEstimatedDebtMinutes = latestDebt,
-                dismissedEpochByType = prefs.dismissedWarningEpochs
+                dismissedEpochByType = prefs.dismissedWarningEpochs,
+                restDaysBitmask = prefs.restDaysBitmask
+            )
+
+            val noteImpacts = insightsEngine.computeNoteImpacts(
+                sessions = sessions90,
+                notes = journalBundle.notes,
+                crossRefs = journalBundle.crossRefs,
+                moods = moods90
             )
 
             HistoryUiState(
@@ -183,11 +228,16 @@ class HistoryViewModel @Inject constructor(
                 selectedEpochs = detail.second,
                 selectedSoundEvents = detail.third,
                 debtSnapshots14Days = snapshots,
+                missingDebtEpochDays = missingDebtDays,
+                debtConfidencePct = debtConfPct,
                 reportRange = rangeOption,
                 customStartEpochDay = customBounds.first,
                 customEndEpochDay = customBounds.second,
                 healthReport = periodInsights.activeReport,
                 warnings = periodInsights.warnings,
+                dreamSearchQuery = journalBundle.query,
+                dreams = journalBundle.dreams,
+                noteImpacts = noteImpacts,
                 exportStatusMessage = exportMsg
             )
         }
@@ -204,6 +254,10 @@ class HistoryViewModel @Inject constructor(
     fun setCustomReportBounds(startEpochDay: Long, endEpochDay: Long) {
         customBoundsFlow.value = startEpochDay to endEpochDay
         reportRangeFlow.value = ReportRangeOption.CUSTOM
+    }
+
+    fun updateDreamSearchQuery(query: String) {
+        dreamSearchQueryFlow.value = query
     }
 
     fun dismissWarning(warningTypeName: String) {
@@ -224,8 +278,8 @@ class HistoryViewModel @Inject constructor(
                 .filter { !it.isIncomplete }
             val result = reportExporter.exportCsvToUri(uri, report, realSessions)
             exportStatusFlow.value = result.fold(
-                onSuccess = { "Đã xuất CSV (${it} đêm dữ liệu thật)." },
-                onFailure = { "Lỗi xuất CSV: ${it.message}" }
+                onSuccess = { "CSV ($it)" },
+                onFailure = { "CSV error: ${it.message}" }
             )
         }
     }
@@ -238,8 +292,8 @@ class HistoryViewModel @Inject constructor(
                 .filter { !it.isIncomplete }
             val result = reportExporter.exportPdfToUri(uri, report, realSessions)
             exportStatusFlow.value = result.fold(
-                onSuccess = { "Đã xuất báo cáo PDF cục bộ thành công." },
-                onFailure = { "Lỗi xuất PDF: ${it.message}" }
+                onSuccess = { "PDF OK" },
+                onFailure = { "PDF error: ${it.message}" }
             )
         }
     }
@@ -271,3 +325,10 @@ class HistoryViewModel @Inject constructor(
         }
     }
 }
+
+private data class JournalAndNotesBundle(
+    val query: String,
+    val dreams: List<DreamJournalEntity>,
+    val notes: List<SleepNoteEntity>,
+    val crossRefs: List<SessionNoteCrossRef>
+)

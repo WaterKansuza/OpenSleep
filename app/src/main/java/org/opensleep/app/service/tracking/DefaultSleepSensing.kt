@@ -16,6 +16,7 @@ import org.opensleep.app.data.local.db.TrackingMode
 import org.opensleep.app.data.repository.SleepRecordRepository
 import org.opensleep.app.data.repository.UserPreferencesRepository
 import org.opensleep.app.service.audio.NightSoundClassifier
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.CoroutineContext
@@ -34,6 +35,7 @@ class DefaultSleepSensing(
     private val sonarHardware: SonarHardwarePort,
     private val sleepRecordRepository: SleepRecordRepository,
     private val isSoundClassificationEnabled: suspend () -> Boolean,
+    private val isSonarExperimentalEnabled: suspend () -> Boolean = { false },
     private val nowMsProvider: () -> Long = System::currentTimeMillis,
     private val delayFn: suspend (Long) -> Unit = { ms -> delay(ms) },
     private val ioContext: CoroutineContext = Dispatchers.IO,
@@ -51,6 +53,7 @@ class DefaultSleepSensing(
         sonarHardware = sonarHardware,
         sleepRecordRepository = sleepRecordRepository,
         isSoundClassificationEnabled = { userPreferencesRepository.getSnapshot().soundClassificationEnabled },
+        isSonarExperimentalEnabled = { userPreferencesRepository.getSnapshot().sonarExperimentalEnabled },
         nowMsProvider = System::currentTimeMillis,
         delayFn = { ms -> delay(ms) },
         ioContext = Dispatchers.IO,
@@ -93,6 +96,7 @@ class DefaultSleepSensing(
     private var ringSampleCount = 0
     private var lastSoundClassifiedMs = 0L
     private val detectedEvents = mutableListOf<DetectedSoundEvent>()
+    private val classifyInFlight = AtomicBoolean(false)
 
     // Sonar accumulators
     private var sonarMotionSum = 0.0
@@ -105,8 +109,9 @@ class DefaultSleepSensing(
         resetAllState()
         val profile = sleepRecordRepository.getProfile()
         yamnetEnabledForSession = isSoundClassificationEnabled()
+        val sonarOptIn = isSonarExperimentalEnabled()
 
-        val canTrySonar = profile.sonarHardwareSupported == true && sonarHardware.isNativeLoaded
+        val canTrySonar = sonarOptIn && profile.sonarHardwareSupported == true && sonarHardware.isNativeLoaded
         if (canTrySonar && sonarHardware.startSonar(CARRIER_FREQ_HZ)) {
             _activeMode = TrackingMode.SONAR
             startSonarPollingLoop()
@@ -267,18 +272,26 @@ class DefaultSleepSensing(
         }
 
         snapshotToClassify?.let { window ->
-            val result = passiveHardware.classifySoundWindow(window)
-            if (result != null && result.category != SoundCategory.UNKNOWN) {
-                synchronized(lock) {
-                    detectedEvents.add(
-                        DetectedSoundEvent(
-                            timestampMs = nowMs,
-                            durationSeconds = 2,
-                            category = result.category,
-                            confidence = result.confidence,
-                            decibelPeak = db
-                        )
-                    )
+            if (classifyInFlight.compareAndSet(false, true)) {
+                scope.launch(ioContext) {
+                    try {
+                        val result = passiveHardware.classifySoundWindow(window)
+                        if (result != null && result.category != SoundCategory.UNKNOWN) {
+                            synchronized(lock) {
+                                detectedEvents.add(
+                                    DetectedSoundEvent(
+                                        timestampMs = nowMs,
+                                        durationSeconds = 2,
+                                        category = result.category,
+                                        confidence = result.confidence,
+                                        decibelPeak = db
+                                    )
+                                )
+                            }
+                        }
+                    } finally {
+                        classifyInFlight.set(false)
+                    }
                 }
             }
         }

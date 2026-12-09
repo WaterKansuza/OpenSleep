@@ -64,6 +64,19 @@ class AndroidAlarmClockAdapter @Inject constructor(
         alarmManager.cancel(buildReminderPendingIntent("22:30"))
     }
 
+    override fun scheduleCaffeineCutoffReminder(triggerTimeMs: Long, bedtimeLabel: String) {
+        val pi = buildCaffeinePendingIntent(bedtimeLabel)
+        if (canScheduleExact()) {
+            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTimeMs, pi)
+        } else {
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTimeMs, pi)
+        }
+    }
+
+    override fun cancelCaffeineCutoffReminder() {
+        alarmManager.cancel(buildCaffeinePendingIntent("22:30"))
+    }
+
     private fun buildAlarmPendingIntent(alarmId: Long, action: String, isSnooze: Boolean): PendingIntent {
         val intent = Intent(context, AlarmReceiver::class.java).apply {
             this.action = action
@@ -92,6 +105,19 @@ class AndroidAlarmClockAdapter @Inject constructor(
         )
     }
 
+    private fun buildCaffeinePendingIntent(bedtimeLabel: String): PendingIntent {
+        val intent = Intent(context, BedtimeReminderReceiver::class.java).apply {
+            action = AlarmContract.ACTION_CAFFEINE_CUTOFF
+            putExtra(AlarmContract.EXTRA_CAFFEINE_LABEL, bedtimeLabel)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            CAFFEINE_REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
     private fun buildShowAlarmPendingIntent(): PendingIntent {
         val showIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -107,5 +133,6 @@ class AndroidAlarmClockAdapter @Inject constructor(
     companion object {
         private const val REMINDER_REQUEST_CODE = 7701
         private const val SHOW_ALARM_REQUEST_CODE = 7702
+        private const val CAFFEINE_REQUEST_CODE = 7703
     }
 }

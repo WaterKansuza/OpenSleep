@@ -12,12 +12,18 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import org.opensleep.app.data.local.db.SessionType
 import org.opensleep.app.data.local.db.WakeMode
+import org.opensleep.app.data.local.db.entity.MoodEntryEntity
 import org.opensleep.app.data.local.db.entity.SleepNoteEntity
+import org.opensleep.app.data.local.db.entity.SleepSessionEntity
 import org.opensleep.app.data.repository.SleepRecordRepository
 import org.opensleep.app.data.repository.UserPreferencesRepository
+import org.opensleep.app.data.repository.UserPreferencesState
 import org.opensleep.app.domain.engine.SleepDebtEngine
+import org.opensleep.app.domain.engine.SleepInsightsEngine
 import org.opensleep.app.domain.model.BedtimeRecommendation
+import org.opensleep.app.domain.model.ChronotypeAssessment
 import org.opensleep.app.domain.model.SleepDebtAnalysis
+import org.opensleep.app.domain.model.TodayEnergyScore
 import org.opensleep.app.service.alarm.AlarmRingingService
 import org.opensleep.app.service.alarm.AlarmRingingState
 import org.opensleep.app.service.alarm.SleepScheduleManager
@@ -26,6 +32,7 @@ import org.opensleep.app.service.tracking.NightTrackingController
 import org.opensleep.app.service.tracking.SleepSensing
 import org.opensleep.app.service.tracking.TrackingUiState
 import java.time.LocalDate
+import java.time.LocalTime
 import javax.inject.Inject
 
 enum class TodaySleepModeOption {
@@ -37,11 +44,16 @@ enum class TodaySleepModeOption {
 data class TodayUiState(
     val analysis: SleepDebtAnalysis? = null,
     val recommendation: BedtimeRecommendation? = null,
+    val energyScore: TodayEnergyScore? = null,
+    val chronotype: ChronotypeAssessment? = null,
     val selectedSleepMode: TodaySleepModeOption = TodaySleepModeOption.ALARM,
     val smartWakeEnabled: Boolean = true,
     val effectiveSmartWindowMin: Int = 30,
     val optionalCheckInEnabled: Boolean = false,
     val powerNapDurationMin: Int = 20,
+    val workNightEnabled: Boolean = false,
+    val workNightEndHour: Int = 2,
+    val workNightEndMinute: Int = 0,
     val tracking: TrackingUiState = TrackingUiState(),
     val availableNotes: List<SleepNoteEntity> = emptyList(),
     val pendingCheckInSessionId: Long? = null
@@ -49,9 +61,10 @@ data class TodayUiState(
 
 @HiltViewModel
 class TodayViewModel @Inject constructor(
-    @ApplicationContext private val context: Context,
+    @param:ApplicationContext private val context: Context,
     private val sleepRecordRepository: SleepRecordRepository,
     private val sleepDebtEngine: SleepDebtEngine,
+    private val sleepInsightsEngine: SleepInsightsEngine,
     private val sleepScheduleManager: SleepScheduleManager,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val nightTrackingController: NightTrackingController,
@@ -90,16 +103,19 @@ class TodayViewModel @Inject constructor(
             userPreferencesRepository.preferencesFlow,
             nightTrackingController.state,
             selectedModeFlow,
-            sleepRecordRepository.observeAllNotes()
+            sleepRecordRepository.observeAllNotes(),
+            sleepRecordRepository.observeMoodsInRange(todayEpoch - 1, todayEpoch)
         ) { array ->
             val analysis = array[0] as SleepDebtAnalysis
             @Suppress("UNCHECKED_CAST")
-            val sessions = array[1] as List<org.opensleep.app.data.local.db.entity.SleepSessionEntity>
-            val prefs = array[2] as org.opensleep.app.data.repository.UserPreferencesState
+            val sessions = array[1] as List<SleepSessionEntity>
+            val prefs = array[2] as UserPreferencesState
             val tracking = array[3] as TrackingUiState
             val mode = array[4] as TodaySleepModeOption
             @Suppress("UNCHECKED_CAST")
             val notes = array[5] as List<SleepNoteEntity>
+            @Suppress("UNCHECKED_CAST")
+            val moods = array[6] as List<MoodEntryEntity>
 
             val recommendation = sleepScheduleManager.computeRecommendation(
                 prefs = prefs,
@@ -108,22 +124,39 @@ class TodayViewModel @Inject constructor(
                 estimatedDebtMinutes = analysis.cumulativeDebtMinutes,
                 today = LocalDate.ofEpochDay(todayEpoch),
                 debtStatusLevel = analysis.statusLevel,
-                typicalWakeMinutesOfDay = analysis.circadianForecast.morningPeakStartMin - 120
+                typicalWakeMinutesOfDay = analysis.typicalWakeMinutesOfDay
             )
             val effWindow = sleepDebtEngine.computeDebtAwareSmartWindow(
                 baseWindowMinutes = if (prefs.smartWakeEnabled) 30 else 0,
                 debtAwareOverride = true,
                 cumulativeDebtMinutes = analysis.cumulativeDebtMinutes
             )
+            val nowTime = LocalTime.now()
+            val latestMoodScore = moods.maxByOrNull { it.createdAtMs }?.morningEnergyScore
+            val energyScore = sleepDebtEngine.computeTodayEnergyScore(
+                analysis = analysis,
+                currentMinutesOfDay = nowTime.hour * 60 + nowTime.minute,
+                latestMorningEnergyScore = latestMoodScore
+            )
+            val chronotype = sleepInsightsEngine.resolveChronotypeAssessment(
+                prefs = prefs,
+                sessions14d = sessions,
+                personalSleepNeedMinutes = analysis.activeSleepNeedMinutes
+            )
 
             TodayUiState(
                 analysis = analysis,
                 recommendation = recommendation,
+                energyScore = energyScore,
+                chronotype = chronotype,
                 selectedSleepMode = mode,
                 smartWakeEnabled = prefs.smartWakeEnabled,
                 effectiveSmartWindowMin = effWindow,
                 optionalCheckInEnabled = prefs.optionalCheckInEnabled,
                 powerNapDurationMin = prefs.powerNapDurationMinutes,
+                workNightEnabled = prefs.workNightEnabled,
+                workNightEndHour = prefs.workNightEndHour,
+                workNightEndMinute = prefs.workNightEndMinute,
                 tracking = tracking,
                 availableNotes = notes,
                 pendingCheckInSessionId = tracking.pendingCheckInSessionId
@@ -152,6 +185,7 @@ class TodayViewModel @Inject constructor(
                 userPreferencesRepository.setWeekdayWakeTime(hour, minute)
             }
             sleepScheduleManager.syncBedtimeReminder()
+            sleepScheduleManager.syncCaffeineCutoffReminder()
         }
     }
 
@@ -159,6 +193,7 @@ class TodayViewModel @Inject constructor(
         viewModelScope.launch {
             userPreferencesRepository.setCustomBedtime(hour, minute)
             sleepScheduleManager.syncBedtimeReminder()
+            sleepScheduleManager.syncCaffeineCutoffReminder()
         }
     }
 
@@ -166,6 +201,7 @@ class TodayViewModel @Inject constructor(
         viewModelScope.launch {
             userPreferencesRepository.clearCustomBedtime()
             sleepScheduleManager.syncBedtimeReminder()
+            sleepScheduleManager.syncCaffeineCutoffReminder()
         }
     }
 
@@ -173,6 +209,14 @@ class TodayViewModel @Inject constructor(
         viewModelScope.launch {
             val useAlarm = selectedModeFlow.value == TodaySleepModeOption.ALARM
             userPreferencesRepository.setDefaultSleepMode(useAlarm, enabled)
+        }
+    }
+
+    fun setWorkNight(enabled: Boolean, endHour: Int? = null, endMinute: Int? = null) {
+        viewModelScope.launch {
+            userPreferencesRepository.setWorkNight(enabled, endHour, endMinute)
+            sleepScheduleManager.syncBedtimeReminder()
+            sleepScheduleManager.syncCaffeineCutoffReminder()
         }
     }
 
@@ -222,7 +266,6 @@ class TodayViewModel @Inject constructor(
         ContextCompat.startForegroundService(context, intent)
     }
 
-    /** Quick Power Nap theo thời lượng đã cài đặt (mặc định 20p) — hết giờ sẽ reo chuông báo thức */
     fun startQuickPowerNap() {
         startPowerNap()
     }

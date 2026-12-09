@@ -1,6 +1,7 @@
 package org.opensleep.app.service.audio
 
 import android.content.Context
+import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import org.opensleep.app.data.local.db.SoundCategory
 import org.tensorflow.lite.Interpreter
@@ -24,6 +25,7 @@ class NightSoundClassifier @Inject constructor(
     private var classLabels: List<String> = emptyList()
 
     companion object {
+        private const val TAG = "NightSoundClassifier"
         const val REQUIRED_SAMPLES_16KHZ = 15_600 // 0.975s @ 16kHz
         private const val NUM_CLASSES = 521
         private const val MIN_CONFIDENCE = 0.25f
@@ -37,6 +39,8 @@ class NightSoundClassifier @Inject constructor(
             val options = Interpreter.Options().apply { setNumThreads(2) }
             interpreter = Interpreter(modelBuffer, options)
             classLabels = loadClassMap("yamnet_class_map.csv")
+        }.onFailure { err ->
+            Log.e(TAG, "Failed to initialize YAMNet classifier", err)
         }
     }
 
@@ -95,9 +99,10 @@ class NightSoundClassifier @Inject constructor(
     }
 
     private fun loadModelFile(assetName: String): MappedByteBuffer {
-        val fd = context.assets.openFd(assetName)
-        FileInputStream(fd.fileDescriptor).use { fis ->
-            return fis.channel.map(FileChannel.MapMode.READ_ONLY, fd.startOffset, fd.declaredLength)
+        context.assets.openFd(assetName).use { fd ->
+            FileInputStream(fd.fileDescriptor).use { fis ->
+                return fis.channel.map(FileChannel.MapMode.READ_ONLY, fd.startOffset, fd.declaredLength)
+            }
         }
     }
 
@@ -110,6 +115,8 @@ class NightSoundClassifier @Inject constructor(
                     }
                     .toList()
             }
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to load YAMNet class map", err)
         }.getOrDefault(emptyList())
     }
 }

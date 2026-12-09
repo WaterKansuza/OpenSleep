@@ -13,6 +13,7 @@ import org.junit.Test
 import org.opensleep.app.data.local.db.SessionType
 import org.opensleep.app.data.local.db.TrackingMode
 import org.opensleep.app.data.local.db.WakeMode
+import org.opensleep.app.data.local.db.entity.AlarmConfigEntity
 import org.opensleep.app.data.local.db.entity.DailySleepDebtSnapshotEntity
 import org.opensleep.app.data.local.db.entity.DreamJournalEntity
 import org.opensleep.app.data.local.db.entity.MoodEntryEntity
@@ -40,9 +41,12 @@ internal class InMemorySleepRecordStore(
     private val moodsBySession = mutableMapOf<Long, MoodEntryEntity>()
     private val dreamsBySession = mutableMapOf<Long, DreamJournalEntity>()
     private val notesBySession = mutableMapOf<Long, MutableSet<Long>>()
+    private val alarmsFlow = MutableStateFlow<List<AlarmConfigEntity>>(emptyList())
     private var nextSessionId = 1L
     private var nextEpochId = 1L
     private var nextSoundId = 1L
+    private var nextNoteId = 1L
+    private var nextAlarmId = 1L
 
     override suspend fun ensureLegacyDemoBackfill() {
         if (legacyDemoIds.isEmpty()) return
@@ -166,6 +170,14 @@ internal class InMemorySleepRecordStore(
     override suspend fun getSoundEventsForSessions(sessionIds: List<Long>): List<SoundEventEntity> =
         sessionIds.flatMap { soundsBySession[it].orEmpty() }.sortedBy { it.offsetSeconds }
 
+    override fun observeSoundEventsInRange(startEpochDay: Long, endEpochDay: Long): Flow<List<SoundEventEntity>> =
+        sessionsFlow.map { sessions ->
+            val ids = sessions
+                .filter { it.referenceDateEpochDay in startEpochDay..endEpochDay }
+                .map { it.id }
+            ids.flatMap { soundsBySession[it].orEmpty() }.sortedBy { it.offsetSeconds }
+        }
+
     override suspend fun deleteSoundEventsBeforeDay(minEpochDay: Long): Int {
         val expiredIds = sessionsFlow.value
             .filter { it.referenceDateEpochDay < minEpochDay }
@@ -179,6 +191,15 @@ internal class InMemorySleepRecordStore(
     }
 
     override fun observeAllNotes(): Flow<List<SleepNoteEntity>> = notesFlow
+
+    override fun observeAllSessionNoteCrossRefs(): Flow<List<SessionNoteCrossRef>> =
+        sessionsFlow.map {
+            notesBySession.flatMap { (sid, nids) -> nids.map { nid -> SessionNoteCrossRef(sid, nid) } }
+        }
+
+    fun seedNotes(notes: List<SleepNoteEntity>) {
+        notesFlow.value = notes
+    }
 
     override suspend fun attachNoteToSession(crossRef: SessionNoteCrossRef) {
         notesBySession.getOrPut(crossRef.sessionId) { mutableSetOf() }.add(crossRef.noteId)
@@ -194,6 +215,9 @@ internal class InMemorySleepRecordStore(
     override suspend fun getMoodsInRange(startEpochDay: Long, endEpochDay: Long): List<MoodEntryEntity> =
         moodsBySession.values.filter { it.dateEpochDay in startEpochDay..endEpochDay }
 
+    override fun observeMoodsInRange(startEpochDay: Long, endEpochDay: Long): Flow<List<MoodEntryEntity>> =
+        sessionsFlow.map { moodsBySession.values.filter { it.dateEpochDay in startEpochDay..endEpochDay } }
+
     override suspend fun getMoodForSession(sessionId: Long): MoodEntryEntity? = moodsBySession[sessionId]
 
     override suspend fun insertDream(dream: DreamJournalEntity): Long {
@@ -203,25 +227,36 @@ internal class InMemorySleepRecordStore(
 
     override suspend fun getDreamForSession(sessionId: Long): DreamJournalEntity? = dreamsBySession[sessionId]
 
+    override fun observeAllDreams(): Flow<List<DreamJournalEntity>> =
+        sessionsFlow.map { dreamsBySession.values.sortedByDescending { it.createdAtMs } }
+
+    fun getAlarms(): List<AlarmConfigEntity> = alarmsFlow.value
+    fun seedAlarms(alarms: List<AlarmConfigEntity>) { alarmsFlow.value = alarms }
+
     override suspend fun readRealBackupSnapshot(): BackupRecordSnapshot {
         ensureLegacyDemoBackfill()
         val profile = profileFlow.value ?: UserSleepProfileEntity()
         val realSessions = sessionsFlow.value.filter { !it.isIncomplete && !it.isDemo }
+        val noteNameById = notesFlow.value.associate { it.id to it.name }
         val bundles = realSessions.map { s ->
+            val attachedNames = notesBySession[s.id].orEmpty().mapNotNull { noteNameById[it] }
             BackupSessionBundle(
                 session = s,
                 epochs = getEpochsForSession(s.id),
                 soundEvents = getSoundEventsForSession(s.id),
                 mood = getMoodForSession(s.id),
-                dream = getDreamForSession(s.id)
+                dream = getDreamForSession(s.id),
+                noteNames = attachedNames
             )
         }
-        return BackupRecordSnapshot(profile, bundles)
+        return BackupRecordSnapshot(profile, bundles, notesFlow.value, alarmsFlow.value)
     }
 
     override suspend fun importBackupTransaction(
         profile: BackupProfileData,
-        bundles: List<BackupSessionBundle>
+        bundles: List<BackupSessionBundle>,
+        notes: List<SleepNoteEntity>,
+        alarms: List<AlarmConfigEntity>
     ): Pair<Int, Long> {
         val current = profileFlow.value ?: UserSleepProfileEntity()
         profileFlow.value = current.copy(
@@ -231,6 +266,31 @@ internal class InMemorySleepRecordStore(
             autoCalibrateEnabled = profile.autoCalibrateEnabled,
             typicalWakeMinutesOfDay = profile.typicalWakeMinutesOfDay
         )
+        val noteIdByName = notesFlow.value.associate { it.name to it.id }.toMutableMap()
+        val updatedNotes = notesFlow.value.toMutableList()
+        notes.forEach { n ->
+            if (n.name !in noteIdByName) {
+                val id = nextNoteId++
+                noteIdByName[n.name] = id
+                updatedNotes.add(n.copy(id = id))
+            }
+        }
+        notesFlow.value = updatedNotes
+
+        val existingAlarms = alarmsFlow.value.toMutableList()
+        alarms.forEach { incoming ->
+            val dup = existingAlarms.any {
+                it.hour == incoming.hour &&
+                    it.minute == incoming.minute &&
+                    it.daysOfWeekBitmask == incoming.daysOfWeekBitmask &&
+                    it.label == incoming.label
+            }
+            if (!dup) {
+                existingAlarms.add(incoming.copy(id = nextAlarmId++))
+            }
+        }
+        alarmsFlow.value = existingAlarms
+
         var maxEpochDay = 0L
         var imported = 0
         bundles.forEach { bundle ->
@@ -249,6 +309,15 @@ internal class InMemorySleepRecordStore(
                 }
                 bundle.mood?.let { insertMood(it.copy(id = 0L, sessionId = newId)) }
                 bundle.dream?.let { insertDream(it.copy(id = 0L, sessionId = newId)) }
+                bundle.noteNames.forEach { noteName ->
+                    val nid = noteIdByName[noteName] ?: run {
+                        val id = nextNoteId++
+                        noteIdByName[noteName] = id
+                        notesFlow.value = notesFlow.value + SleepNoteEntity(id = id, name = noteName, iconKey = "tag")
+                        id
+                    }
+                    notesBySession.getOrPut(newId) { mutableSetOf() }.add(nid)
+                }
                 imported++
             }
         }

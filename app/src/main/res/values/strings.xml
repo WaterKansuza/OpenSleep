@@ -1,3 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">OpenSleep</string>
+
+    <!-- Tabs -->
+    <string name="tab_today">Hôm nay</string>
+    <string name="tab_history">Chi tiết</string>
+    <string name="tab_settings">Cài đặt</string>
+
+    <!-- Notifications & Services -->
+    <string name="notif_tracking_channel_name">Theo dõi giấc ngủ</string>
+    <string name="notif_tracking_title">OpenSleep đang theo dõi giấc ngủ</string>
+    <string name="notif_tracking_body">Xử lý 100% cục bộ trên thiết bị</string>
+    <string name="notif_tracking_stop_action">Thức dậy &amp; Lưu</string>
+    <string name="notif_upcoming_fallback">sắp tới</string>
+    <string name="notif_winddown_channel_name">Nhắc giờ đi ngủ &amp; Caffeine</string>
+    <string name="notif_winddown_title">Chuẩn bị thư giãn ngủ (%1$s)</string>
+    <string name="notif_winddown_body">Giảm ánh sáng màn hình và thư giãn nhẹ trước khi ngủ.</string>
+    <string name="notif_winddown_snooze_15m">Hoãn 15 phút</string>
+    <string name="notif_caffeine_title">Hạn cuối dùng Caffeine</string>
+    <string name="notif_caffeine_body">Tránh cà phê hoặc trà đậm từ lúc này để ngủ ngon vào %1$s.</string>
+
+    <!-- Updater -->
+    <string name="update_no_release_yet">Chưa có bản Release trên GitHub</string>
+    <string name="update_signature_mismatch">Chữ ký APK tải về không khớp ứng dụng đang cài — đã hủy cài đặt để bảo vệ bạn.</string>
+    <string name="update_download_failed">Lỗi tải bản cập nhật</string>
+    <string name="update_banner_title">Có bản cập nhật %1$s</string>
+    <string name="update_banner_subtitle">Cập nhật trực tiếp không mất dữ liệu</string>
+    <string name="update_action_install">Cài đặt</string>
+    <string name="update_action_dismiss">Ẩn</string>
+
+    <!-- Default Sleep Notes -->
+    <string name="note_default_coffee">Cà phê muộn</string>
+    <string name="note_default_alcohol">Rượu bia</string>
+    <string name="note_default_stress">Căng thẳng</string>
+    <string name="note_default_workout">Tập thể dục</string>
+    <string name="note_default_reading">Đọc sách</string>
+    <string name="note_default_late_meal">Ăn khuya</string>
+
+    <!-- CSV / PDF Export -->
+    <string name="export_csv_header">Ngay,Nguon_Do,Che_Do_Thuc,Gio_Thi_Giac,Gio_Day,TST_Phut,TIB_Phut,SOL_Phut,WASO_Phut,Hieu_Suat_Pct,Danh_Gia</string>
+    <string name="export_csv_no_data">Khong_Co_Du_Lieu</string>
+    <string name="export_csv_summary"># OpenSleep Report,%1$s,Do_Phu %2$d/%3$d,TB %4$d phut,Uoc tinh wellness khong chan doan</string>
+    <string name="export_pdf_title">OpenSleep - Báo cáo sức khỏe giấc ngủ</string>
+    <string name="export_pdf_cont_header">OpenSleep - Chi tiết các đêm (tiếp theo)</string>
+    <string name="export_pdf_range">Khoảng thời gian: %1$s (%2$s → %3$s)</string>
+    <string name="export_pdf_coverage">Độ phủ dữ liệu thật: %1$d/%2$d đêm (%3$d%%)</string>
+    <string name="export_pdf_section_overview">1. Tổng quan thời lượng &amp; chất lượng (Ước tính từ cảm biến)</string>
+    <string name="export_pdf_avg_med">• Ngủ TB/đêm: %1$dh %2$dp | Trung vị: %3$dh %4$dp</string>
+    <string name="export_pdf_eff_sol_waso">• Hiệu suất TB: %1$s | SOL TB: %2$s | WASO TB: %3$s</string>
+    <string name="export_pdf_sources">• Nguồn dữ liệu: %1$s</string>
+    <string name="export_pdf_section_regularity">2. Độ đều đặn nhịp ngủ &amp; Social Jetlag</string>
+    <string name="export_pdf_bedtime_var">• Giờ ngủ tiêu biểu: %1$s (±%2$dp)</string>
+    <string name="export_pdf_wake_mid">• Giờ dậy tiêu biểu: %1$s (±%2$dp) | Điểm giữa: %3$s</string>
+    <string name="export_pdf_social_jetlag">• Social Jetlag (ngày nghỉ vs ngày làm): %1$d phút</string>
+    <string name="export_pdf_section_nights">3. Chi tiết các đêm trong khoảng</string>
+    <string name="export_pdf_disclaimer">Ước tính wellness cục bộ 100% offline — không phải thiết bị y tế hay chẩn đoán.</string>
+    <string name="export_pdf_page">Trang</string>
+
+    <!-- Today Screen & Night-Owl -->
+    <string name="today_subtitle">Trợ lý giấc ngủ cho người thức khuya</string>
+    <string name="non_diagnostic_disclaimer">Ước tính wellness không mang tính chẩn đoán y khoa</string>
+    <string name="today_energy_title">Năng lượng hôm nay</string>
+    <string name="today_energy_score">%1$d / 100</string>
+    <string name="today_debt_label">Nợ ngủ 14 ngày: %1$dh %2$dp</string>
+    <string name="today_confidence_label">Độ tin cậy: %1$d%% (%2$d/14 ngày có dữ liệu)</string>
+    <string name="today_low_confidence_hint">Thiếu dữ liệu ở %1$d ngày — các ngày bỏ trống chưa được đo.</string>
+    <string name="today_safety_caution_title">Lưu ý an toàn khi nợ ngủ cao</string>
+    <string name="today_safety_caution_body">Nợ ngủ tích lũy ước tính cao có thể làm giảm tỉnh táo. Hãy thận trọng khi lái xe hoặc làm việc cần tập trung cao.</string>
+    <string name="today_work_night_title">Chế độ Đêm làm việc</string>
+    <string name="today_work_night_subtitle">Dời khung ngủ theo giờ kết thúc công việc</string>
+    <string name="today_work_end_label">Xong việc lúc %1$s</string>
+    <string name="today_anchor_badge">Giấc ngủ lõi cố định: %1$s – %2$s</string>
+    <string name="today_circadian_title">Dự báo Nhịp sinh học (Process C)</string>
+    <string name="today_circadian_morning">Tỉnh táo sáng</string>
+    <string name="today_circadian_dip">Vùng trũng buồn ngủ</string>
+    <string name="today_circadian_evening">Tỉnh táo tối</string>
+    <string name="today_circadian_melatonin">Cửa sổ Melatonin</string>
+    <string name="today_guidance_title">Nhịp sinh học, Caffeine &amp; Ánh sáng</string>
+    <string name="today_caffeine_cutoff">Ngừng caffeine trước: %1$s</string>
+    <string name="today_light_avoid">Tránh ánh sáng xanh từ: %1$s</string>
+    <string name="today_light_seek">Đón ánh sáng mạnh: %1$s – %2$s</string>
+    <string name="today_strategic_nap_title">Gợi ý ngủ ngắn chiến lược (%1$dp)</string>
+    <string name="today_strategic_nap_window">Khung giờ hợp lý: %1$s – %2$s</string>
+    <string name="today_strategic_nap_cutoff">Tránh ngủ ngắn sau %1$s để không khó vào giấc chính.</string>
+    <string name="today_repayment_title">Kế hoạch trả nợ ngủ (giới hạn an toàn)</string>
+    <string name="today_repayment_step">Đêm %1$d: ngủ thêm ~%2$dp (nợ còn %3$dh %4$dp)</string>
+    <string name="today_nap_header">Nghỉ ngắn Power Nap</string>
+    <string name="today_nap_duration">%1$d phút</string>
+    <string name="today_nap_desc">Power Nap ngắn giúp giảm mệt mỏi mà không vào sâu chu kỳ ngủ.</string>
+    <string name="today_start_nap">Bắt đầu ngủ trưa (%1$dp)</string>
+    <string name="today_start_alarm">Bắt đầu ngủ · Hẹn %1$s</string>
+    <string name="today_start_no_alarm">Bắt đầu ngủ · Không chuông</string>
+
+    <!-- History & Reports -->
+    <string name="history_title">Chi tiết &amp; Báo cáo</string>
+    <string name="history_tab_nights">Từng đêm</string>
+    <string name="history_tab_reports">Báo cáo</string>
+    <string name="history_tab_dreams">Giấc mơ</string>
+    <string name="history_tab_habits">Thói quen</string>
+    <string name="history_range_7d">7 ngày</string>
+    <string name="history_range_30d">30 ngày</string>
+    <string name="history_range_custom">Tùy chọn</string>
+    <string name="history_social_jetlag">Social Jetlag (lệch nhịp làm/nghỉ): %1$d phút</string>
+    <string name="history_dream_search">Tìm kiếm nhật ký giấc mơ...</string>
+    <string name="history_dream_empty">Chưa có nhật ký giấc mơ nào.</string>
+    <string name="history_habits_empty">Chưa có dữ liệu liên kết giữa thói quen và phiên ngủ.</string>
+    <string name="history_passive_rem_note">Lưu ý: Giai đoạn REM ở chế độ Passive chỉ là ước lượng heuristic theo chu kỳ.</string>
+    <string name="history_missing_days_note">Cột mờ = ngày chưa có dữ liệu đo.</string>
+
+    <!-- Settings & Alarms -->
+    <string name="settings_title">Cài đặt &amp; Báo thức</string>
+    <string name="settings_night_owl_title">Nhịp sinh học &amp; Người thức khuya</string>
+    <string name="settings_chronotype_label">Kiểu nhịp sinh học (Chronotype)</string>
+    <string name="settings_chronotype_quiz_btn">Làm bài test 5 câu</string>
+    <string name="settings_anchor_title">Giấc ngủ lõi cố định (Anchor Sleep 4h)</string>
+    <string name="settings_anchor_subtitle">Giữ cố định 4 giờ ngủ lõi mỗi ngày dù lịch thức khuya thay đổi</string>
+    <string name="settings_caffeine_title">Nhắc ngừng caffeine trước giờ ngủ</string>
+    <string name="settings_winddown_lead">Nhắc chuẩn bị ngủ trước (phút)</string>
+    <string name="settings_add_alarm">Thêm báo thức</string>
+    <string name="settings_sonar_experimental">Sonar siêu âm 18.75 kHz (Thử nghiệm)</string>
+    <string name="settings_sonar_yamnet_note">Lưu ý: Mặc định dùng Passive để tiết kiệm pin. Khi bật Sonar thử nghiệm, phân loại âm thanh YAMNet sẽ tạm ngưng.</string>
+    <string name="settings_battery_ai_title">Pin, AI &amp; Quyền riêng tư</string>
 </resources>

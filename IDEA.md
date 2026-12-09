@@ -6,8 +6,8 @@ Dưới đây là **Bản thiết kế Kỹ thuật Hoàn chỉnh (Technical Blu
 
 ## 1. TUYÊN NGÔN QUYỀN RIÊNG TƯ & KIẾN TRÚC TỔNG THỂ (ZERO-TRUST PRIVACY)
 
-Để chứng minh với cộng đồng (và phát hành được trên **F-Droid** lẫn Google Play) rằng ứng dụng *"không lấy bất kỳ dữ liệu nào"*:
-1. **Không xin quyền `INTERNET` trong `AndroidManifest.xml`**: Hệ điều hành Android sẽ chặn ở cấp độ nhân (OS-level) mọi kết nối mạng. Người dùng có thể kiểm tra trong Cài đặt máy và thấy app hoàn toàn ngoại tuyến 100%.
+Để chứng minh với cộng đồng (và phát hành được trên **F-Droid** lẫn GitHub Releases):
+1. **Phân tách 2 flavor (`foss` và `github`)**: Bản `foss` hoàn toàn **không khai báo quyền `INTERNET` hay `REQUEST_INSTALL_PACKAGES`** trong `AndroidManifest.xml`, nên hệ điều hành chặn mọi kết nối mạng ở cấp nhân. Bản `github` bổ sung `GitHubUpdateManager` (mặc định tắt tự động kiểm tra, kiểm tra chữ ký APK trước khi cài).
 2. **Không tài khoản, không Passkey, không Firebase, không Billing**: Toàn bộ dữ liệu nằm trong Sandbox cục bộ của ứng dụng.
 3. **Xử lý âm thanh trong RAM (In-Memory Processing)**: Sóng Sonar và âm thanh thu vào được xử lý trực tiếp trên RAM theo từng buffer ngắn rồi hủy ngay lập tức. Chỉ lưu đoạn ghi âm ngắn (ngáy/nói mớ) nếu người dùng *chủ động bật* tính năng nghe lại, kèm tùy chọn tự xóa sau X ngày.
 4. **Sao lưu chủ động (Local Export/Import)**: Cung cấp tính năng xuất/nhập toàn bộ lịch sử ra file `.json` hoặc `.zip` (tùy chọn đặt mật khẩu mã hóa file local khi export nếu đổi máy) để người dùng tự giữ dữ liệu của mình.
@@ -16,7 +16,7 @@ Dưới đây là **Bản thiết kế Kỹ thuật Hoàn chỉnh (Technical Blu
 * **Ngôn ngữ & UI**: Kotlin + Jetpack Compose (Material 3) + Custom Canvas / Vico Chart.
 * **Kiến trúc**: Clean Architecture + MVI/MVVM + Hilt (DI) + Coroutines/Flow.
 * **Database**: Room (SQLite) + DataStore Preferences.
-* **Audio & DSP Core (C++ NDK)**: **Google Oboe** (Apache 2.0) + **KissFFT** (BSD-3-Clause).
+* **Audio & DSP Core (C++ NDK)**: **Google Oboe** (Apache 2.0) + I/Q Demodulation + **Goertzel SNR** + Biquad filters *(thay thế KissFFT trong thiết kế ban đầu)*.
 * **AI cục bộ**: TensorFlow Lite + **Google YAMNet chuẩn** (Apache 2.0).
 
 ---
@@ -168,7 +168,7 @@ Trên các phiên bản Android mới (Android 14, 15, 16, 17), Google siết ch
    * `WAKE_LOCK` (`PARTIAL_WAKE_LOCK` giữ CPU thức ở mức thấp nhất).
    * `USE_EXACT_ALARM` (Dành cho ứng dụng có chức năng đồng hồ/báo thức chính thức, được cấp mặc định mà không bắt user vào cài đặt bật tay như `SCHEDULE_EXACT_ALARM` trên Android 14+, kết hợp kiểm tra `canScheduleExactAlarms()` dự phòng).
    * `RECEIVE_BOOT_COMPLETED` (Đặt lại lịch báo thức nếu máy tự khởi động lại trong đêm).
-   * **Tuyệt đối không khai báo `INTERNET`**.
+   * **Phân tách flavor**: bản `foss` tuyệt đối không khai báo `INTERNET` / `REQUEST_INSTALL_PACKAGES`.
 2. **Quy tắc khởi chạy Microphone FGS**:
    * Android 14+ cấm khởi chạy `microphone` Foreground Service từ background. Do đó, `NightTimeService` **chỉ được gọi `startForegroundService()` khi người dùng chủ động nhấn nút "Bắt đầu ngủ" trên giao diện UI đang mở** (hoặc từ Shortcut/Tile có tương tác trực tiếp).
 3. **Chống bị OEM giết ngầm (Xiaomi/Oppo/Samsung/Vivo)**:

@@ -3,6 +3,7 @@ package org.opensleep.app.data.repository
 import kotlinx.coroutines.flow.Flow
 import org.opensleep.app.data.local.db.AgeGroup
 import org.opensleep.app.data.local.db.SessionType
+import org.opensleep.app.data.local.db.entity.AlarmConfigEntity
 import org.opensleep.app.data.local.db.entity.DailySleepDebtSnapshotEntity
 import org.opensleep.app.data.local.db.entity.DreamJournalEntity
 import org.opensleep.app.data.local.db.entity.MoodEntryEntity
@@ -26,12 +27,15 @@ data class BackupSessionBundle(
     val epochs: List<SleepEpochEntity>,
     val soundEvents: List<SoundEventEntity>,
     val mood: MoodEntryEntity?,
-    val dream: DreamJournalEntity?
+    val dream: DreamJournalEntity?,
+    val noteNames: List<String> = emptyList()
 )
 
 data class BackupRecordSnapshot(
     val profile: UserSleepProfileEntity,
-    val sessions: List<BackupSessionBundle>
+    val sessions: List<BackupSessionBundle>,
+    val notes: List<SleepNoteEntity> = emptyList(),
+    val alarms: List<AlarmConfigEntity> = emptyList()
 )
 
 /**
@@ -62,19 +66,25 @@ interface SleepRecordStore {
     suspend fun insertSoundEvents(events: List<SoundEventEntity>)
     suspend fun getSoundEventsForSession(sessionId: Long): List<SoundEventEntity>
     suspend fun getSoundEventsForSessions(sessionIds: List<Long>): List<SoundEventEntity>
+    fun observeSoundEventsInRange(startEpochDay: Long, endEpochDay: Long): Flow<List<SoundEventEntity>>
     suspend fun deleteSoundEventsBeforeDay(minEpochDay: Long): Int
 
     fun observeAllNotes(): Flow<List<SleepNoteEntity>>
+    fun observeAllSessionNoteCrossRefs(): Flow<List<SessionNoteCrossRef>>
     suspend fun attachNoteToSession(crossRef: SessionNoteCrossRef)
     suspend fun insertMood(mood: MoodEntryEntity): Long
     suspend fun getMoodsInRange(startEpochDay: Long, endEpochDay: Long): List<MoodEntryEntity>
+    fun observeMoodsInRange(startEpochDay: Long, endEpochDay: Long): Flow<List<MoodEntryEntity>>
     suspend fun getMoodForSession(sessionId: Long): MoodEntryEntity?
     suspend fun insertDream(dream: DreamJournalEntity): Long
     suspend fun getDreamForSession(sessionId: Long): DreamJournalEntity?
+    fun observeAllDreams(): Flow<List<DreamJournalEntity>>
 
     suspend fun readRealBackupSnapshot(): BackupRecordSnapshot
     suspend fun importBackupTransaction(
         profile: BackupProfileData,
-        bundles: List<BackupSessionBundle>
+        bundles: List<BackupSessionBundle>,
+        notes: List<SleepNoteEntity> = emptyList(),
+        alarms: List<AlarmConfigEntity> = emptyList()
     ): Pair<Int, Long>
 }

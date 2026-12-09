@@ -1,13 +1,17 @@
 # OpenSleep Privacy Policy
 
-**Cam kết Zero-Internet Privacy (100% Cục bộ & Bảo mật Tuyệt đối)**
+**Local-First, Zero-Telemetry Privacy (with `foss` Zero-Internet & `github` Opt-in Updater Flavors)**
 
-OpenSleep được xây dựng theo triết lý mã nguồn mở với sự tôn trọng tuyệt đối quyền riêng tư và dữ liệu sức khỏe của người dùng:
+OpenSleep is open-source (GPL-3.0) and built to keep 100% of your sleep, audio, and health-related data on your own device:
 
-1. **Không có quyền truy cập Internet**: Ứng dụng hoàn toàn **KHÔNG** khai báo quyền `android.permission.INTERNET` hay `android.permission.ACCESS_NETWORK_STATE` trong `AndroidManifest.xml`. Về mặt kỹ thuật, ứng dụng không có bất kỳ khả năng nào để gửi dữ liệu ra bên ngoài thiết bị.
-2. **Không có SDK Theo dõi, Phân tích hay Quảng cáo**: Ứng dụng không tích hợp bất kỳ SDK bên thứ ba nào (như Google Analytics, Firebase, Crashlytics, Facebook SDK, hay AdMob).
-3. **Không cần tài khoản hay máy chủ**: Mọi tính năng hoạt động độc lập không yêu cầu đăng ký, đăng nhập hay dịch vụ đám mây.
-4. **Xử lý âm thanh & AI trực tiếp trên RAM**:
-   - Khi theo dõi thụ động hoặc phân tích âm thanh ban đêm (YAMNet), luồng âm thanh được xử lý hoàn toàn trong bộ nhớ RAM và bị xóa ngay sau chu kỳ phân tích; ứng dụng không ghi lại file âm thanh người dùng trừ khi có cài đặt chủ động.
-   - Sóng siêu âm Sonar hoạt động hoàn toàn cục bộ trên phần cứng thiết bị.
-5. **Quyền tự chủ dữ liệu (Local Backup & SAF)**: Dữ liệu lịch sử giấc ngủ và nợ ngủ được lưu trữ cục bộ trong Room Database (`opensleep_local.db`). Người dùng có thể chủ động xuất hoặc nhập file JSON sao lưu qua Storage Access Framework (SAF) mà không bị phụ thuộc vào bất kỳ nhà cung cấp dịch vụ nào.
+1. **Distribution Flavors & Network Permissions**:
+   - **`foss` flavor (Zero-Internet / F-Droid compatible)**: Does **NOT** declare `android.permission.INTERNET` or `android.permission.REQUEST_INSTALL_PACKAGES` in its merged `AndroidManifest.xml`. The OS blocks all network access at the kernel level.
+   - **`github` flavor (Self-Updater)**: Declares `INTERNET` and `REQUEST_INSTALL_PACKAGES` solely for `GitHubUpdateManager` to check `https://api.github.com/repos/WaterKansuza/OpenSleep/releases/latest` (opt-in by default: `autoCheckUpdatesEnabled = false`), download `.apk` files over HTTPS from allowlisted GitHub hosts, and verify the APK signing certificate against the installed app before prompting installation.
+2. **Zero Analytics, Ads, Accounts, or Cloud Sync**: No Firebase, Google Analytics, Crashlytics, AdMob, or login servers exist in any flavor.
+3. **In-Memory Audio & Sonar Processing**:
+   - Passive audio energy, YAMNet sound classification, and experimental 18.75 kHz ultrasonic sonar DSP run entirely in RAM buffers and are discarded immediately (`SoundEventEntity.localAudioPath` is not written).
+4. **User-Owned Local Backups & Reports**:
+   - All history resides in `opensleep_local.db` and `opensleep_prefs` (`android:allowBackup="false"`).
+   - Users can export/import JSON v4 backups (optionally encrypted with PBKDF2-HMAC-SHA256 + AES-256-GCM) and offline CSV/PDF reports via Storage Access Framework (SAF).
+5. **Non-Diagnostic Disclaimer**:
+   - All sleep debt, sleep stage, chronotype, energy score, and warning metrics are non-diagnostic personal wellness heuristics, not medical diagnoses.

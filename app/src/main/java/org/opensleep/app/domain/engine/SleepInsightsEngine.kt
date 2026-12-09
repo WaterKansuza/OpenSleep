@@ -4,14 +4,21 @@ import org.opensleep.app.data.local.db.SessionType
 import org.opensleep.app.data.local.db.SoundCategory
 import org.opensleep.app.data.local.db.TrackingMode
 import org.opensleep.app.data.local.db.entity.MoodEntryEntity
+import org.opensleep.app.data.local.db.entity.SessionNoteCrossRef
 import org.opensleep.app.data.local.db.entity.SleepEpochEntity
+import org.opensleep.app.data.local.db.entity.SleepNoteEntity
 import org.opensleep.app.data.local.db.entity.SleepSessionEntity
 import org.opensleep.app.data.local.db.entity.SoundEventEntity
+import org.opensleep.app.data.repository.UserPreferencesState
+import org.opensleep.app.domain.model.Chronotype
+import org.opensleep.app.domain.model.ChronotypeAssessment
+import org.opensleep.app.domain.model.ChronotypeSource
 import org.opensleep.app.domain.model.DataProvenance
 import org.opensleep.app.domain.model.PeriodSleepInsights
 import org.opensleep.app.domain.model.RegularityNightPoint
 import org.opensleep.app.domain.model.SleepHealthReport
 import org.opensleep.app.domain.model.SleepHealthWarning
+import org.opensleep.app.domain.model.SleepNoteImpact
 import org.opensleep.app.domain.model.SleepQualityMetrics
 import org.opensleep.app.domain.model.SleepRegularitySummary
 import org.opensleep.app.domain.model.SleepWarningType
@@ -104,7 +111,8 @@ class SleepInsightsEngine @Inject constructor() {
         endEpochDay: Long,
         rangeLabel: String,
         targetSleepMinutes: Int,
-        latestEstimatedDebtMinutes: Int
+        latestEstimatedDebtMinutes: Int,
+        restDaysBitmask: Int = UserPreferencesState.DEFAULT_REST_DAYS_BITMASK
     ): SleepHealthReport {
         val inRange = sessions.filter {
             !it.isIncomplete && it.referenceDateEpochDay in startEpochDay..endEpochDay
@@ -122,7 +130,8 @@ class SleepInsightsEngine @Inject constructor() {
         val regularity = analyzeRegularity(
             realNightSessions = nightSessions,
             startEpochDay = startEpochDay,
-            endEpochDay = endEpochDay
+            endEpochDay = endEpochDay,
+            restDaysBitmask = restDaysBitmask
         )
 
         val totalDays = (endEpochDay - startEpochDay + 1).toInt().coerceAtLeast(1)
@@ -211,7 +220,8 @@ class SleepInsightsEngine @Inject constructor() {
         todayEpochDay: Long,
         targetSleepMinutes: Int,
         latestEstimatedDebtMinutes: Int,
-        dismissedEpochByType: Map<String, Long>
+        dismissedEpochByType: Map<String, Long>,
+        restDaysBitmask: Int = UserPreferencesState.DEFAULT_REST_DAYS_BITMASK
     ): PeriodSleepInsights {
         val activeReport = buildReport(
             sessions = sessions90,
@@ -219,7 +229,8 @@ class SleepInsightsEngine @Inject constructor() {
             endEpochDay = reportEndEpochDay,
             rangeLabel = reportRangeLabel,
             targetSleepMinutes = targetSleepMinutes,
-            latestEstimatedDebtMinutes = latestEstimatedDebtMinutes
+            latestEstimatedDebtMinutes = latestEstimatedDebtMinutes,
+            restDaysBitmask = restDaysBitmask
         )
 
         val report7d = if (reportStartEpochDay == todayEpochDay - 6 && reportEndEpochDay == todayEpochDay) {
@@ -231,7 +242,8 @@ class SleepInsightsEngine @Inject constructor() {
                 endEpochDay = todayEpochDay,
                 rangeLabel = "7 ngày gần nhất",
                 targetSleepMinutes = targetSleepMinutes,
-                latestEstimatedDebtMinutes = latestEstimatedDebtMinutes
+                latestEstimatedDebtMinutes = latestEstimatedDebtMinutes,
+                restDaysBitmask = restDaysBitmask
             )
         }
 
@@ -244,6 +256,7 @@ class SleepInsightsEngine @Inject constructor() {
             recentMoods7d = moods7d,
             soundEventsBySession = soundEventsBySession7d,
             targetSleepMinutes = targetSleepMinutes,
+            latestEstimatedDebtMinutes = latestEstimatedDebtMinutes,
             dismissedEpochByType = dismissedEpochByType,
             todayEpochDay = todayEpochDay
         )
@@ -252,6 +265,147 @@ class SleepInsightsEngine @Inject constructor() {
             activeReport = activeReport,
             warnings = warnings
         )
+    }
+
+    fun scoreChronotypeQuiz(answers: List<Int>): Chronotype {
+        val total = answers.sumOf { it.coerceIn(0, 3) }
+        return when {
+            total <= 3 -> Chronotype.EARLY
+            total <= 7 -> Chronotype.INTERMEDIATE
+            total <= 11 -> Chronotype.LATE
+            else -> Chronotype.NIGHT_OWL
+        }
+    }
+
+    fun inferChronotypeFromSessions(
+        sessions14d: List<SleepSessionEntity>,
+        restDaysBitmask: Int = UserPreferencesState.DEFAULT_REST_DAYS_BITMASK,
+        personalSleepNeedMinutes: Int = 480
+    ): ChronotypeAssessment? {
+        val validNights = sessions14d.filter {
+            !it.isIncomplete &&
+                !it.isDemo &&
+                it.sessionType == SessionType.NIGHT &&
+                it.sleepDurationMs > 0L
+        }
+        if (validNights.size < 3) return null
+
+        val restDayNights = validNights.filter { s ->
+            val dow = LocalDate.ofEpochDay(s.referenceDateEpochDay).dayOfWeek
+            isRestDay(dow, restDaysBitmask)
+        }
+        val sample = if (restDayNights.size >= 2) restDayNights else validNights
+        val midpoints = sample.map { s ->
+            val offset = ZoneOffset.ofTotalSeconds(s.zoneOffsetSeconds)
+            val bedLocal = Instant.ofEpochMilli(s.asleepTimeMs).atOffset(offset).toLocalTime()
+            val wakeLocal = Instant.ofEpochMilli(s.wakeUpTimeMs).atOffset(offset).toLocalTime()
+            val bedMin = bedLocal.hour * 60 + bedLocal.minute
+            val wakeMin = wakeLocal.hour * 60 + wakeLocal.minute
+            val dur = wrapMinutes(wakeMin - bedMin)
+            wrapMinutes(bedMin + dur / 2)
+        }
+        val (medMidpoint, _) = circularMedianAndMad(midpoints)
+        val chronotype = when {
+            medMidpoint < 150 -> Chronotype.EARLY                 // < 02:30
+            medMidpoint < 255 -> Chronotype.INTERMEDIATE          // 02:30 - 04:15
+            medMidpoint < 360 -> Chronotype.LATE                  // 04:15 - 06:00
+            medMidpoint <= 960 -> Chronotype.NIGHT_OWL            // 06:00 - 16:00 (night/day sleeper)
+            else -> Chronotype.EARLY
+        }
+        val idealBed = wrapMinutes(medMidpoint - personalSleepNeedMinutes / 2)
+        val idealWake = wrapMinutes(idealBed + personalSleepNeedMinutes)
+        return ChronotypeAssessment(
+            chronotype = chronotype,
+            source = ChronotypeSource.AUTO_14D,
+            midpointMinutesOfDay = medMidpoint,
+            idealBedtimeMin = idealBed,
+            idealWakeMin = idealWake,
+            sampleNights = sample.size
+        )
+    }
+
+    fun resolveChronotypeAssessment(
+        prefs: UserPreferencesState,
+        sessions14d: List<SleepSessionEntity>,
+        personalSleepNeedMinutes: Int
+    ): ChronotypeAssessment {
+        val inferred = inferChronotypeFromSessions(sessions14d, prefs.restDaysBitmask, personalSleepNeedMinutes)
+        if (prefs.chronotypeMode == "AUTO") {
+            if (inferred != null) return inferred
+            val wake = prefs.weekdayWakeHour * 60 + prefs.weekdayWakeMinute
+            val bed = wrapMinutes(wake - personalSleepNeedMinutes)
+            val mid = wrapMinutes(bed + personalSleepNeedMinutes / 2)
+            return ChronotypeAssessment(
+                chronotype = Chronotype.INTERMEDIATE,
+                source = ChronotypeSource.AUTO_14D,
+                midpointMinutesOfDay = mid,
+                idealBedtimeMin = bed,
+                idealWakeMin = wake,
+                sampleNights = 0
+            )
+        }
+        val explicit = runCatching { Chronotype.valueOf(prefs.chronotypeMode) }
+            .getOrDefault(Chronotype.INTERMEDIATE)
+        val defaultMid = when (explicit) {
+            Chronotype.EARLY -> 120        // 02:00
+            Chronotype.INTERMEDIATE -> 210 // 03:30
+            Chronotype.LATE -> 300         // 05:00
+            Chronotype.NIGHT_OWL -> 420    // 07:00
+        }
+        val idealBed = wrapMinutes(defaultMid - personalSleepNeedMinutes / 2)
+        val idealWake = wrapMinutes(idealBed + personalSleepNeedMinutes)
+        return ChronotypeAssessment(
+            chronotype = explicit,
+            source = if (prefs.chronotypeQuizScore != null) ChronotypeSource.QUIZ else ChronotypeSource.MANUAL,
+            midpointMinutesOfDay = defaultMid,
+            idealBedtimeMin = idealBed,
+            idealWakeMin = idealWake,
+            sampleNights = inferred?.sampleNights ?: 0
+        )
+    }
+
+    fun computeNoteImpacts(
+        sessions: List<SleepSessionEntity>,
+        notes: List<SleepNoteEntity>,
+        crossRefs: List<SessionNoteCrossRef>,
+        moods: List<MoodEntryEntity>
+    ): List<SleepNoteImpact> {
+        val realNights = sessions.filter {
+            !it.isIncomplete && !it.isDemo && it.sessionType == SessionType.NIGHT && it.sleepDurationMs > 0L
+        }
+        if (realNights.isEmpty()) return emptyList()
+
+        val baselineAvgSleepMin = realNights.map { (it.sleepDurationMs / 60_000L).toInt() }.average().roundToInt()
+        val sessionById = realNights.associateBy { it.id }
+        val moodBySessionId = moods.mapNotNull { m -> m.sessionId?.let { it to m.morningEnergyScore } }.toMap()
+        val sessionIdsByNote = crossRefs.groupBy({ it.noteId }, { it.sessionId })
+
+        return notes.mapNotNull { note ->
+            val linkedSessions = sessionIdsByNote[note.id]
+                .orEmpty()
+                .distinct()
+                .mapNotNull { sessionById[it] }
+            if (linkedSessions.isEmpty()) return@mapNotNull null
+
+            val avgSleep = linkedSessions.map { (it.sleepDurationMs / 60_000L).toInt() }.average().roundToInt()
+            val effs = linkedSessions.mapNotNull { computeNightMetrics(it).sleepEfficiencyPct }
+            val avgEff = if (effs.isNotEmpty()) effs.average().roundToInt() else null
+            val energies = linkedSessions.mapNotNull { s ->
+                moodBySessionId[s.id] ?: s.sleepRating
+            }
+            val avgEnergy = if (energies.isNotEmpty()) energies.average().toFloat() else null
+
+            SleepNoteImpact(
+                noteId = note.id,
+                noteName = note.name,
+                impactType = note.impactType,
+                sessionCount = linkedSessions.size,
+                avgSleepMinutes = avgSleep,
+                avgEfficiencyPct = avgEff,
+                avgEnergyScore = avgEnergy,
+                deltaSleepMinutesVsBaseline = avgSleep - baselineAvgSleepMin
+            )
+        }.sortedByDescending { it.sessionCount }
     }
 
     internal fun circularMedianAndMad(minutesList: List<Int>): Pair<Int, Int> {
@@ -275,7 +429,8 @@ class SleepInsightsEngine @Inject constructor() {
     private fun analyzeRegularity(
         realNightSessions: List<SleepSessionEntity>,
         startEpochDay: Long,
-        endEpochDay: Long
+        endEpochDay: Long,
+        restDaysBitmask: Int = UserPreferencesState.DEFAULT_REST_DAYS_BITMASK
     ): SleepRegularitySummary {
         val totalDays = (endEpochDay - startEpochDay + 1).toInt().coerceAtLeast(1)
         val requiredNights = if (totalDays <= 7) 5 else min(10, ceil(totalDays * 0.6).toInt())
@@ -301,14 +456,14 @@ class SleepInsightsEngine @Inject constructor() {
             val bedMin = bedLocal.hour * 60 + bedLocal.minute
             val wakeMin = wakeLocal.hour * 60 + wakeLocal.minute
             val date = LocalDate.ofEpochDay(day)
-            val isWeekend = date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfWeek == DayOfWeek.SUNDAY
+            val isRest = isRestDay(date.dayOfWeek, restDaysBitmask)
             RegularityNightPoint(
                 epochDay = day,
                 dayLabel = date.format(dateFmt),
                 bedtimeMinutes = bedMin,
                 wakeMinutes = wakeMin,
                 durationMinutes = (s.sleepDurationMs / 60_000L).toInt(),
-                isWeekend = isWeekend
+                isWeekend = isRest
             )
         }
 
@@ -370,7 +525,8 @@ class SleepInsightsEngine @Inject constructor() {
             wakeVariabilityMin = wakeMad,
             durationVariabilityMin = durMad,
             weekendShiftMin = weekendShift,
-            nightlyPoints = points
+            nightlyPoints = points,
+            socialJetlagMinutes = weekendShift
         )
     }
 
@@ -380,18 +536,37 @@ class SleepInsightsEngine @Inject constructor() {
         recentMoods7d: List<MoodEntryEntity>,
         soundEventsBySession: Map<Long, List<SoundEventEntity>>,
         targetSleepMinutes: Int,
+        latestEstimatedDebtMinutes: Int,
         dismissedEpochByType: Map<String, Long>,
         todayEpochDay: Long
     ): List<SleepHealthWarning> {
+        val warnings = mutableListOf<SleepHealthWarning>()
+
+        if (latestEstimatedDebtMinutes >= 300) {
+            warnings += SleepHealthWarning(
+                type = SleepWarningType.HIGH_DEBT_SAFETY,
+                severity = WarningSeverity.ATTENTION,
+                title = "Lưu ý an toàn khi nợ ngủ cao",
+                message = "Ước tính nợ ngủ đang ở mức cao (${fmtHm(latestEstimatedDebtMinutes)}). Hãy thận trọng khi lái xe đường dài hoặc vận hành máy móc (chỉ là cảnh báo wellness, không mang tính chẩn đoán).",
+                evidenceSummary = "Nợ ngủ tích lũy ước tính ${fmtHm(latestEstimatedDebtMinutes)}",
+                confidencePct = min(90, 50 + report7d.validNightsCount * 5),
+                observedDays = report7d.validNightsCount,
+                isLowConfidence = report7d.validNightsCount < 5
+            )
+        }
+
         val validNights = recentSessions7d.filter {
             !it.isIncomplete &&
                 !it.isDemo &&
                 it.sessionType == SessionType.NIGHT &&
                 it.sleepDurationMs > 0L
         }
-        if (validNights.size < 5) return emptyList()
-
-        val warnings = mutableListOf<SleepHealthWarning>()
+        if (validNights.size < 5) {
+            return warnings.filter { warning ->
+                val dismissedDay = dismissedEpochByType[warning.type.name]
+                dismissedDay == null || (todayEpochDay - dismissedDay) >= 3L
+            }
+        }
 
         val shortCount = validNights.count {
             (it.sleepDurationMs / 60_000L).toInt() < targetSleepMinutes - 45
@@ -512,6 +687,11 @@ class SleepInsightsEngine @Inject constructor() {
     }
 
     private fun fmtHm(mins: Int): String = "${mins / 60}h ${mins % 60}p"
+
+    private fun isRestDay(dayOfWeek: DayOfWeek, restDaysBitmask: Int): Boolean {
+        val bit = dayOfWeek.ordinal
+        return (restDaysBitmask and (1 shl bit)) != 0
+    }
 
     companion object {
         private const val MINUTES_IN_DAY = 1440

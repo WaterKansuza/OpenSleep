@@ -126,7 +126,7 @@ class SleepInsightsTest {
             reportRangeLabel = "7d",
             todayEpochDay = today,
             targetSleepMinutes = 480,
-            latestEstimatedDebtMinutes = 300,
+            latestEstimatedDebtMinutes = 120,
             dismissedEpochByType = emptyMap()
         )
 
@@ -152,7 +152,7 @@ class SleepInsightsTest {
             reportRangeLabel = "7d",
             todayEpochDay = today,
             targetSleepMinutes = 480,
-            latestEstimatedDebtMinutes = 300,
+            latestEstimatedDebtMinutes = 120,
             dismissedEpochByType = mapOf(
                 SleepWarningType.SHORT_DURATION.name to today - 1L,
                 SleepWarningType.FRAGMENTED_SLEEP.name to today - 3L

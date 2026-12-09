@@ -11,9 +11,12 @@ import org.opensleep.app.data.repository.SleepRecordRepository
 import org.opensleep.app.data.repository.UserPreferencesSource
 import org.opensleep.app.data.repository.UserPreferencesState
 import org.opensleep.app.domain.engine.SleepDebtEngine
+import org.opensleep.app.domain.model.AnchorSleepWindow
 import org.opensleep.app.domain.model.BedtimeRecommendation
+import org.opensleep.app.domain.model.LightExposureGuidance
 import org.opensleep.app.domain.model.RecoveryPlan
 import org.opensleep.app.domain.model.RecoveryStrategy
+import org.opensleep.app.domain.model.StrategicNapAdvice
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZonedDateTime
@@ -25,7 +28,7 @@ import kotlin.math.roundToInt
 /**
  * Deep SleepSchedule module: owns wake/bedtime planning, debt recovery strategy,
  * alarm scheduling/snooze/cancellation, debt-adjusted Bedtime Reminder synchronization,
- * and full boot restoration.
+ * caffeine cutoff, work-night shifts, anchor sleep, and full boot restoration.
  */
 @Singleton
 class SleepScheduleManager(
@@ -53,7 +56,10 @@ class SleepScheduleManager(
     )
 
     init {
-        sleepRecordRepository.onDebtRecalculated = { syncBedtimeReminder() }
+        sleepRecordRepository.addOnDebtRecalculatedListener {
+            syncBedtimeReminder()
+            syncCaffeineCutoffReminder()
+        }
     }
 
     fun observeAlarms(): Flow<List<AlarmConfigEntity>> = alarmStore.observeAlarms()
@@ -101,10 +107,18 @@ class SleepScheduleManager(
             prefs.defaultLatencyFallbackMin.coerceIn(5, 45)
         }
 
-        val baseBedtimeMin = if (prefs.customBedtimeEnabled) {
-            prefs.customBedtimeHour.coerceIn(0, 23) * 60 + prefs.customBedtimeMinute.coerceIn(0, 59)
+        val workEndMin = prefs.workNightEndHour.coerceIn(0, 23) * 60 + prefs.workNightEndMinute.coerceIn(0, 59)
+        val effectiveWakeMinOfDay = if (prefs.workNightEnabled) {
+            wrapMinutes(workEndMin + 15 + estimatedLatency + personalSleepNeedMinutes)
         } else {
-            wrapMinutes(targetWakeMinOfDay - personalSleepNeedMinutes - estimatedLatency)
+            targetWakeMinOfDay
+        }
+
+        val baseBedtimeMin = when {
+            prefs.workNightEnabled -> wrapMinutes(workEndMin + 15)
+            prefs.customBedtimeEnabled ->
+                prefs.customBedtimeHour.coerceIn(0, 23) * 60 + prefs.customBedtimeMinute.coerceIn(0, 59)
+            else -> wrapMinutes(effectiveWakeMinOfDay - personalSleepNeedMinutes - estimatedLatency)
         }
 
         val effectiveDebtLevel = if (debtStatusLevel == DebtStatusLevel.OPTIMAL && estimatedDebtMinutes >= 120) {
@@ -113,7 +127,7 @@ class SleepScheduleManager(
             debtStatusLevel
         }
 
-        val effectiveTypicalWake = if (typicalWakeMinutesOfDay >= 0) typicalWakeMinutesOfDay else targetWakeMinOfDay
+        val effectiveTypicalWake = if (typicalWakeMinutesOfDay >= 0) typicalWakeMinutesOfDay else effectiveWakeMinOfDay
         val recoveryPlan = computeRecoveryPlan(
             debtStatusLevel = effectiveDebtLevel,
             cumulativeDebtMinutes = estimatedDebtMinutes,
@@ -121,31 +135,65 @@ class SleepScheduleManager(
             isRestDay = isRestDayTomorrow
         )
 
-        val adjustedBedtimeMin = if (!prefs.customBedtimeEnabled) {
+        val adjustedBedtimeMin = if (!prefs.customBedtimeEnabled && !prefs.workNightEnabled) {
             wrapMinutes(baseBedtimeMin - recoveryPlan.extraBedtimeMinutes)
         } else {
             baseBedtimeMin
         }
 
-        val plannedSleepMinutes = wrapMinutes(targetWakeMinOfDay - baseBedtimeMin)
+        val plannedSleepMinutes = wrapMinutes(effectiveWakeMinOfDay - baseBedtimeMin)
         val debtSuggestion = recoveryPlan.summaryText.takeIf {
             recoveryPlan.recoveryStrategy != RecoveryStrategy.MAINTAIN
+        }
+
+        val repaymentPlan = sleepDebtEngine.computeCappedRepaymentPlan(estimatedDebtMinutes)
+        val caffeineCutoffMin = wrapMinutes(adjustedBedtimeMin - prefs.caffeineCutoffHoursBeforeBed.coerceIn(4, 12) * 60)
+        val lightGuidance = LightExposureGuidance(
+            avoidBrightLightStartMin = wrapMinutes(adjustedBedtimeMin - 90),
+            seekBrightLightStartMin = effectiveWakeMinOfDay,
+            seekBrightLightEndMin = wrapMinutes(effectiveWakeMinOfDay + 45)
+        )
+        val strategicNap = computeStrategicNapAdvice(
+            prefs = prefs,
+            cumulativeDebtMinutes = estimatedDebtMinutes,
+            effectiveTypicalWake = effectiveTypicalWake,
+            adjustedBedtimeMin = adjustedBedtimeMin
+        )
+        val anchorWindow = if (prefs.anchorSleepEnabled) {
+            val anchorStart = prefs.anchorStartHour.coerceIn(0, 23) * 60 + prefs.anchorStartMinute.coerceIn(0, 59)
+            val anchorEnd = wrapMinutes(anchorStart + 240)
+            val overlaps = sleepDebtEngine.isMinuteInCircularRange(anchorStart, adjustedBedtimeMin, effectiveWakeMinOfDay) ||
+                sleepDebtEngine.isMinuteInCircularRange(anchorEnd, adjustedBedtimeMin, effectiveWakeMinOfDay)
+            AnchorSleepWindow(
+                enabled = true,
+                startMin = anchorStart,
+                endMin = anchorEnd,
+                isOverlappingPlannedSleep = overlaps
+            )
+        } else {
+            null
         }
 
         return BedtimeRecommendation(
             recommendedBedtimeMinutesOfDay = baseBedtimeMin,
             recommendedBedtimeLabel = formatClock(baseBedtimeMin),
-            targetWakeMinutesOfDay = targetWakeMinOfDay,
-            targetWakeLabel = formatClock(targetWakeMinOfDay),
+            targetWakeMinutesOfDay = effectiveWakeMinOfDay,
+            targetWakeLabel = formatClock(effectiveWakeMinOfDay),
             plannedSleepMinutes = plannedSleepMinutes,
-            isCustomBedtimeActive = prefs.customBedtimeEnabled,
-            isWeekendScheduleApplied = useRestSchedule,
+            isCustomBedtimeActive = prefs.customBedtimeEnabled && !prefs.workNightEnabled,
+            isWeekendScheduleApplied = useRestSchedule && !prefs.workNightEnabled,
             personalSleepNeedMinutes = personalSleepNeedMinutes,
             estimatedLatencyMinutes = estimatedLatency,
             isLatencyEstimatedDefault = !hasEnoughLatency,
             debtRecoverySuggestion = debtSuggestion,
             recoveryPlan = recoveryPlan,
-            adjustedBedtimeMinutesOfDay = adjustedBedtimeMin
+            adjustedBedtimeMinutesOfDay = adjustedBedtimeMin,
+            repaymentPlanDays = repaymentPlan,
+            caffeineCutoffMinutesOfDay = caffeineCutoffMin,
+            lightGuidance = lightGuidance,
+            strategicNap = strategicNap,
+            anchorWindow = anchorWindow,
+            isWorkNightApplied = prefs.workNightEnabled
         )
     }
 
@@ -199,6 +247,17 @@ class SleepScheduleManager(
         return alarmId
     }
 
+    suspend fun saveCustomAlarm(alarm: AlarmConfigEntity): Long {
+        val alarmId = alarmStore.upsertAlarm(alarm)
+        val saved = alarm.copy(id = alarmId)
+        if (saved.isEnabled) {
+            scheduleAlarm(saved)
+        } else {
+            alarmClock.cancelAlarm(alarmId)
+        }
+        return alarmId
+    }
+
     suspend fun toggleAlarm(alarm: AlarmConfigEntity, enabled: Boolean) {
         val updated = alarm.copy(isEnabled = enabled)
         alarmStore.upsertAlarm(updated)
@@ -226,7 +285,10 @@ class SleepScheduleManager(
         }
     }
 
-    suspend fun syncBedtimeReminder(today: LocalDate = nowProvider().toLocalDate()) {
+    suspend fun syncBedtimeReminder(
+        today: LocalDate = nowProvider().toLocalDate(),
+        forNextDay: Boolean = false
+    ) {
         val prefs = preferencesSource.getSnapshot()
         if (!prefs.bedtimeReminderEnabled) {
             alarmClock.cancelBedtimeReminder()
@@ -249,8 +311,9 @@ class SleepScheduleManager(
             typicalWakeMinutesOfDay = profile.typicalWakeMinutesOfDay
         )
 
+        val leadMin = prefs.windDownLeadMinutes.coerceIn(30, 60)
         val targetBedtimeMin = rec.adjustedBedtimeMinutesOfDay
-        val reminderMinutes = wrapMinutes(targetBedtimeMin - 30)
+        val reminderMinutes = wrapMinutes(targetBedtimeMin - leadMin)
         val hour = reminderMinutes / 60
         val minute = reminderMinutes % 60
         val bedtimeLabel = formatClock(targetBedtimeMin)
@@ -259,14 +322,98 @@ class SleepScheduleManager(
         var target = now.withHour(hour).withMinute(minute).withSecond(0).withNano(0)
         if (!target.isAfter(now)) {
             target = target.plusDays(1)
+        } else if (forNextDay && target.toLocalDate() == now.toLocalDate()) {
+            target = target.plusDays(1)
         }
 
         alarmClock.scheduleBedtimeReminder(target.toInstant().toEpochMilli(), bedtimeLabel)
     }
 
+    suspend fun scheduleWindDownSnooze(snoozeMinutes: Int = 15) {
+        val prefs = preferencesSource.getSnapshot()
+        if (!prefs.bedtimeReminderEnabled) return
+        val now = nowProvider()
+        val triggerMs = now.toInstant().toEpochMilli() + snoozeMinutes.coerceIn(5, 60) * 60_000L
+        val targetTime = now.plusMinutes(snoozeMinutes.toLong())
+        val label = formatClock(targetTime.hour * 60 + targetTime.minute)
+        alarmClock.scheduleBedtimeReminder(triggerMs, label)
+    }
+
+    suspend fun syncCaffeineCutoffReminder(
+        today: LocalDate = nowProvider().toLocalDate(),
+        forNextDay: Boolean = false
+    ) {
+        val prefs = preferencesSource.getSnapshot()
+        if (!prefs.caffeineReminderEnabled) {
+            alarmClock.cancelCaffeineCutoffReminder()
+            return
+        }
+        val profile = sleepRecordRepository.getProfile()
+        val todayEpoch = today.toEpochDay()
+        val sessions = sleepRecordRepository.getRecentRealSessions(todayEpoch - 21, todayEpoch)
+        val latestDebt = sleepRecordRepository.getLatestDebtMinutes()
+        val debtLevel = sleepDebtEngine.classifyDebtLevel(latestDebt)
+
+        val rec = computeRecommendation(
+            prefs = prefs,
+            personalSleepNeedMinutes = sleepRecordRepository.resolveActiveSleepNeedMinutes(profile),
+            recentSessions = sessions,
+            estimatedDebtMinutes = latestDebt,
+            today = today,
+            debtStatusLevel = debtLevel,
+            typicalWakeMinutesOfDay = profile.typicalWakeMinutesOfDay
+        )
+        val cutoffMin = rec.caffeineCutoffMinutesOfDay ?: return
+        val hour = cutoffMin / 60
+        val minute = cutoffMin % 60
+        val bedtimeLabel = formatClock(rec.adjustedBedtimeMinutesOfDay)
+
+        val now = nowProvider()
+        var target = now.withHour(hour).withMinute(minute).withSecond(0).withNano(0)
+        if (!target.isAfter(now)) {
+            target = target.plusDays(1)
+        } else if (forNextDay && target.toLocalDate() == now.toLocalDate()) {
+            target = target.plusDays(1)
+        }
+        alarmClock.scheduleCaffeineCutoffReminder(target.toInstant().toEpochMilli(), bedtimeLabel)
+    }
+
     suspend fun restoreAllOnBoot() {
         alarmStore.getEnabledAlarms().forEach { scheduleAlarm(it) }
         syncBedtimeReminder()
+        syncCaffeineCutoffReminder()
+    }
+
+    private fun computeStrategicNapAdvice(
+        prefs: UserPreferencesState,
+        cumulativeDebtMinutes: Int,
+        effectiveTypicalWake: Int,
+        adjustedBedtimeMin: Int
+    ): StrategicNapAdvice? {
+        if (cumulativeDebtMinutes < 120 && !prefs.workNightEnabled) return null
+        val durationMin = when {
+            cumulativeDebtMinutes >= 420 -> 90
+            cumulativeDebtMinutes >= 240 -> 25
+            else -> 20
+        }
+        val windowStart = wrapMinutes(effectiveTypicalWake + 390) // +6.5h
+        val windowEnd = wrapMinutes(windowStart + durationMin + 60)
+        val cutoffMin = wrapMinutes(adjustedBedtimeMin - 360) // 6h before bedtime
+        val hoursToBedFromWindow = wrapMinutes(adjustedBedtimeMin - windowEnd)
+        val tooClose = hoursToBedFromWindow < 300 // < 5h before bed
+        val reasonKey = when {
+            prefs.workNightEnabled -> "PROPHYLACTIC_WORK_NIGHT"
+            durationMin == 90 -> "FULL_CYCLE_HIGH_DEBT"
+            else -> "POWER_NAP_RECOVERY"
+        }
+        return StrategicNapAdvice(
+            recommendedDurationMin = durationMin,
+            windowStartMin = windowStart,
+            windowEndMin = windowEnd,
+            cutoffBeforeBedMin = cutoffMin,
+            isTooCloseToBedtime = tooClose,
+            reasonKey = reasonKey
+        )
     }
 
     internal fun computeNextTriggerMillis(

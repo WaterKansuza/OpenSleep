@@ -8,8 +8,12 @@ import org.opensleep.app.data.local.db.entity.MoodEntryEntity
 import org.opensleep.app.data.local.db.entity.SleepSessionEntity
 import org.opensleep.app.data.local.db.entity.UserSleepProfileEntity
 import org.opensleep.app.domain.model.CircadianForecast
+import org.opensleep.app.domain.model.CircadianPhase
 import org.opensleep.app.domain.model.DailySleepAggregate
+import org.opensleep.app.domain.model.EnergyLevel
+import org.opensleep.app.domain.model.RepaymentDayStep
 import org.opensleep.app.domain.model.SleepDebtAnalysis
+import org.opensleep.app.domain.model.TodayEnergyScore
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.exp
@@ -152,15 +156,19 @@ class SleepDebtEngine @Inject constructor() {
         var targetDayDelta = 0
         var targetDayNight = 0
         var targetDayNap = 0
+        var trackedDays = 0
 
         // Quét cửa sổ trượt 14 ngày: k = 0 là targetEpochDay, k = 13 là 13 ngày trước
         for (k in 0 until WINDOW_DAYS) {
             val day = targetEpochDay - k
             val aggregate = aggregatesByEpochDay[day]
-            val effectiveMinutes = if (aggregate != null && aggregate.hasData) {
-                calculateEffectiveSleepMinutes(aggregate)
+            val hasDayData = aggregate != null && aggregate.hasData
+            if (hasDayData) trackedDays++
+
+            val effectiveMinutes = if (hasDayData) {
+                calculateEffectiveSleepMinutes(aggregate!!)
             } else {
-                // Ngày không có dữ liệu (chưa cài app / quên đo): không phạt oan
+                // Missing days are not fabricated as debt, but tracked explicitly via missingDaysInWindow & confidencePct
                 activeSleepNeed
             }
 
@@ -179,8 +187,8 @@ class SleepDebtEngine @Inject constructor() {
             if (k == 0) {
                 targetDayNight = aggregate?.nightSleepMinutes ?: 0
                 targetDayNap = aggregate?.napSleepMinutes ?: 0
-                targetDayEffective = if (aggregate?.hasData == true) effectiveMinutes else 0
-                targetDayDelta = if (aggregate?.hasData == true) adjustedDelta else 0
+                targetDayEffective = if (hasDayData) effectiveMinutes else 0
+                targetDayDelta = if (hasDayData) adjustedDelta else 0
             }
         }
 
@@ -195,6 +203,10 @@ class SleepDebtEngine @Inject constructor() {
             DebtStatusLevel.CRITICAL -> 25
             else -> 0
         }
+        val missingDays = WINDOW_DAYS - trackedDays
+        val confidencePct = ((trackedDays.toFloat() / WINDOW_DAYS.toFloat()) * 100f)
+            .roundToInt()
+            .coerceIn(0, 100)
 
         return SleepDebtAnalysis(
             dateEpochDay = targetEpochDay,
@@ -206,7 +218,14 @@ class SleepDebtEngine @Inject constructor() {
             cumulativeDebtMinutes = cumulativeDebtMinutes,
             statusLevel = statusLevel,
             circadianForecast = forecast,
-            recommendedNapMinutes = recommendedNap
+            recommendedNapMinutes = recommendedNap,
+            typicalWakeMinutesOfDay = wrapMinutes(profile.typicalWakeMinutesOfDay),
+            trackedDaysInWindow = trackedDays,
+            missingDaysInWindow = missingDays,
+            confidencePct = confidencePct,
+            isLowConfidence = trackedDays < 7,
+            hasDataForTargetDay = aggregatesByEpochDay[targetEpochDay]?.hasData == true,
+            isHighDebtSafetyCaution = cumulativeDebtMinutes >= 300
         )
     }
 
@@ -297,4 +316,100 @@ class SleepDebtEngine @Inject constructor() {
             else -> baseWindowMinutes
         }
     }
+
+    /**
+     * Multi-day capped debt repayment plan (max 60–90m extra/night) to avoid weekend social jetlag.
+     */
+    fun computeCappedRepaymentPlan(
+        cumulativeDebtMinutes: Int,
+        maxExtraPerNightMin: Int = 90
+    ): List<RepaymentDayStep> {
+        if (cumulativeDebtMinutes <= 60) return emptyList()
+        val safeExtraCap = maxExtraPerNightMin.coerceIn(30, 120)
+        val dailyRepayCap = min(
+            MAX_DEBT_RECOVERY_PER_DAY_MIN,
+            (safeExtraCap * RECOVERY_EFFICIENCY_MULTIPLIER).roundToInt()
+        ).coerceAtLeast(25)
+
+        var remaining = cumulativeDebtMinutes
+        val steps = mutableListOf<RepaymentDayStep>()
+        var dayIdx = 1
+        while (remaining > 60 && dayIdx <= 7) {
+            val repay = min(remaining, dailyRepayCap)
+            val neededExtra = min(safeExtraCap, (repay / RECOVERY_EFFICIENCY_MULTIPLIER).roundToInt())
+            remaining = max(0, remaining - repay)
+            steps += RepaymentDayStep(
+                dayIndex = dayIdx,
+                extraSleepMinutes = neededExtra,
+                expectedDebtAfterMin = remaining
+            )
+            dayIdx++
+        }
+        return steps
+    }
+
+    /**
+     * Heuristic non-diagnostic "Today's Energy Score" combining sleep debt, circadian phase,
+     * and optional morning energy check-in.
+     */
+    fun computeTodayEnergyScore(
+        analysis: SleepDebtAnalysis,
+        currentMinutesOfDay: Int,
+        latestMorningEnergyScore: Int? = null
+    ): TodayEnergyScore {
+        val nowMin = wrapMinutes(currentMinutesOfDay)
+        val fc = analysis.circadianForecast
+        val phase = when {
+            isMinuteInCircularRange(nowMin, fc.morningPeakStartMin, fc.morningPeakEndMin) ->
+                CircadianPhase.MORNING_PEAK
+            isMinuteInCircularRange(nowMin, fc.afternoonDipStartMin, fc.afternoonDipEndMin) ->
+                CircadianPhase.AFTERNOON_DIP
+            isMinuteInCircularRange(nowMin, fc.eveningPeakStartMin, fc.eveningPeakEndMin) ->
+                CircadianPhase.EVENING_PEAK
+            isMinuteInCircularRange(nowMin, fc.melatoninWindowStartMin, fc.melatoninWindowEndMin) ->
+                CircadianPhase.MELATONIN_WINDOW
+            else -> CircadianPhase.SLEEP_BASELINE
+        }
+
+        val debtBase = max(20.0, 92.0 - (analysis.cumulativeDebtMinutes / 8.0))
+        val phaseDelta = when (phase) {
+            CircadianPhase.MORNING_PEAK -> 8.0
+            CircadianPhase.EVENING_PEAK -> 5.0
+            CircadianPhase.AFTERNOON_DIP -> -12.0
+            CircadianPhase.MELATONIN_WINDOW -> -18.0
+            CircadianPhase.SLEEP_BASELINE -> -5.0
+        }
+        val combinedModelScore = (debtBase + phaseDelta).coerceIn(5.0, 100.0)
+        val finalScore = if (latestMorningEnergyScore != null) {
+            val checkInPct = (latestMorningEnergyScore.coerceIn(1, 5) * 20).toDouble()
+            (combinedModelScore * 0.75 + checkInPct * 0.25).roundToInt().coerceIn(0, 100)
+        } else {
+            combinedModelScore.roundToInt().coerceIn(0, 100)
+        }
+
+        val level = when {
+            finalScore >= 75 -> EnergyLevel.HIGH
+            finalScore >= 55 -> EnergyLevel.MODERATE
+            finalScore >= 35 -> EnergyLevel.LOW
+            else -> EnergyLevel.DEPLETED
+        }
+
+        return TodayEnergyScore(
+            score = finalScore,
+            level = level,
+            circadianPhase = phase,
+            confidencePct = analysis.confidencePct,
+            isNonDiagnostic = true
+        )
+    }
+
+    fun isMinuteInCircularRange(minute: Int, start: Int, end: Int): Boolean {
+        val m = wrapMinutes(minute)
+        val s = wrapMinutes(start)
+        val e = wrapMinutes(end)
+        return if (s <= e) m in s..e else (m >= s || m <= e)
+    }
+
+    private fun wrapMinutes(min: Int): Int =
+        ((min % MINUTES_IN_DAY) + MINUTES_IN_DAY) % MINUTES_IN_DAY
 }

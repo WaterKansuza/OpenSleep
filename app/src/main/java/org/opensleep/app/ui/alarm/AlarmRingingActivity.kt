@@ -3,6 +3,7 @@ package org.opensleep.app.ui.alarm
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -170,6 +171,7 @@ class AlarmRingingActivity : ComponentActivity() {
                                         action = AlarmRingingService.ACTION_DISMISS
                                     }
                                     runCatching { startService(dismissIntent) }
+                                        .onFailure { Log.w("AlarmRingingActivity", "Failed to send dismiss intent", it) }
                                     finish()
                                 },
                                 colors = ButtonDefaults.buttonColors(
@@ -198,6 +200,7 @@ class AlarmRingingActivity : ComponentActivity() {
                                             putExtra(AlarmContract.EXTRA_ALARM_ID, activeAlarmId)
                                         }
                                         runCatching { startService(snoozeIntent) }
+                                            .onFailure { Log.w("AlarmRingingActivity", "Failed to send snooze intent", it) }
                                         finish()
                                     },
                                     shape = RoundedCornerShape(24.dp),

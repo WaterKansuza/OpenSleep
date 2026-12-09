@@ -5,8 +5,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.opensleep.app.data.local.db.dao.AlarmDao
 import org.opensleep.app.data.local.db.dao.SleepDebtDao
 import org.opensleep.app.data.local.db.dao.SleepSessionDao
+import org.opensleep.app.data.local.db.entity.AlarmConfigEntity
 import org.opensleep.app.data.local.db.entity.DailySleepDebtSnapshotEntity
 import org.opensleep.app.data.local.db.entity.DreamJournalEntity
 import org.opensleep.app.data.local.db.entity.MoodEntryEntity
@@ -29,6 +31,7 @@ class RoomSleepRecordStore @Inject constructor(
     private val database: AppDatabase,
     private val sleepSessionDao: SleepSessionDao,
     private val sleepDebtDao: SleepDebtDao,
+    private val alarmDao: AlarmDao,
     private val userPreferencesRepository: UserPreferencesRepository
 ) : SleepRecordStore {
 
@@ -123,7 +126,13 @@ class RoomSleepRecordStore @Inject constructor(
     override suspend fun deleteSoundEventsBeforeDay(minEpochDay: Long): Int =
         sleepSessionDao.deleteSoundEventsBeforeDay(minEpochDay)
 
+    override fun observeSoundEventsInRange(startEpochDay: Long, endEpochDay: Long): Flow<List<SoundEventEntity>> =
+        sleepSessionDao.observeSoundEventsInRange(startEpochDay, endEpochDay)
+
     override fun observeAllNotes(): Flow<List<SleepNoteEntity>> = sleepSessionDao.observeAllNotes()
+
+    override fun observeAllSessionNoteCrossRefs(): Flow<List<SessionNoteCrossRef>> =
+        sleepSessionDao.observeAllSessionNoteCrossRefs()
 
     override suspend fun attachNoteToSession(crossRef: SessionNoteCrossRef) {
         sleepSessionDao.attachNoteToSession(crossRef)
@@ -135,6 +144,9 @@ class RoomSleepRecordStore @Inject constructor(
     override suspend fun getMoodsInRange(startEpochDay: Long, endEpochDay: Long): List<MoodEntryEntity> =
         sleepSessionDao.getMoodsInRange(startEpochDay, endEpochDay)
 
+    override fun observeMoodsInRange(startEpochDay: Long, endEpochDay: Long): Flow<List<MoodEntryEntity>> =
+        sleepSessionDao.observeMoodsInRange(startEpochDay, endEpochDay)
+
     override suspend fun getMoodForSession(sessionId: Long): MoodEntryEntity? =
         sleepSessionDao.getMoodForSession(sessionId)
 
@@ -144,26 +156,40 @@ class RoomSleepRecordStore @Inject constructor(
     override suspend fun getDreamForSession(sessionId: Long): DreamJournalEntity? =
         sleepSessionDao.getDreamForSession(sessionId)
 
+    override fun observeAllDreams(): Flow<List<DreamJournalEntity>> =
+        sleepSessionDao.observeAllDreams()
+
     override suspend fun readRealBackupSnapshot(): BackupRecordSnapshot {
         ensureLegacyDemoBackfill()
         val profile = sleepDebtDao.getProfile() ?: UserSleepProfileEntity()
         val realSessions = sleepSessionDao.observeAllSessions().first()
             .filter { !it.isIncomplete && !it.isDemo }
+        val allNotes = sleepSessionDao.getAllNotes()
+        val allAlarms = alarmDao.observeAlarms().first()
         val bundles = realSessions.map { session ->
+            val attachedNames = sleepSessionDao.getNotesForSession(session.id).map { it.name }
             BackupSessionBundle(
                 session = session,
                 epochs = sleepSessionDao.getEpochsForSession(session.id),
                 soundEvents = sleepSessionDao.getSoundEventsForSession(session.id),
                 mood = sleepSessionDao.getMoodForSession(session.id),
-                dream = sleepSessionDao.getDreamForSession(session.id)
+                dream = sleepSessionDao.getDreamForSession(session.id),
+                noteNames = attachedNames
             )
         }
-        return BackupRecordSnapshot(profile = profile, sessions = bundles)
+        return BackupRecordSnapshot(
+            profile = profile,
+            sessions = bundles,
+            notes = allNotes,
+            alarms = allAlarms
+        )
     }
 
     override suspend fun importBackupTransaction(
         profile: BackupProfileData,
-        bundles: List<BackupSessionBundle>
+        bundles: List<BackupSessionBundle>,
+        notes: List<SleepNoteEntity>,
+        alarms: List<AlarmConfigEntity>
     ): Pair<Int, Long> {
         var maxEpochDay = 0L
         var importedCount = 0
@@ -178,6 +204,33 @@ class RoomSleepRecordStore @Inject constructor(
                     typicalWakeMinutesOfDay = profile.typicalWakeMinutesOfDay
                 )
             )
+            val noteIdByName = sleepSessionDao.getAllNotes().associate { it.name to it.id }.toMutableMap()
+            notes.forEach { note ->
+                if (note.name !in noteIdByName) {
+                    val insertedId = sleepSessionDao.insertNote(note.copy(id = 0L))
+                    if (insertedId > 0L) {
+                        noteIdByName[note.name] = insertedId
+                    } else {
+                        sleepSessionDao.getNoteByName(note.name)?.let { noteIdByName[it.name] = it.id }
+                    }
+                }
+            }
+
+            if (alarms.isNotEmpty()) {
+                val existingAlarms = alarmDao.observeAlarms().first()
+                alarms.forEach { incoming ->
+                    val exists = existingAlarms.any {
+                        it.hour == incoming.hour &&
+                            it.minute == incoming.minute &&
+                            it.daysOfWeekBitmask == incoming.daysOfWeekBitmask &&
+                            it.label == incoming.label
+                    }
+                    if (!exists) {
+                        alarmDao.upsertAlarm(incoming.copy(id = 0L))
+                    }
+                }
+            }
+
             bundles.forEach { bundle ->
                 val s = bundle.session
                 if (s.referenceDateEpochDay > maxEpochDay) maxEpochDay = s.referenceDateEpochDay
@@ -200,6 +253,17 @@ class RoomSleepRecordStore @Inject constructor(
                     }
                     bundle.dream?.let { d ->
                         sleepSessionDao.insertDream(d.copy(id = 0L, sessionId = newSessionId))
+                    }
+                    bundle.noteNames.forEach { noteName ->
+                        val noteId = noteIdByName[noteName]
+                            ?: sleepSessionDao.getNoteByName(noteName)?.id
+                            ?: sleepSessionDao.insertNote(
+                                SleepNoteEntity(name = noteName, iconKey = "tag", isDefault = false)
+                            ).takeIf { it > 0L }
+                        if (noteId != null) {
+                            noteIdByName[noteName] = noteId
+                            sleepSessionDao.attachNoteToSession(SessionNoteCrossRef(newSessionId, noteId))
+                        }
                     }
                     importedCount++
                 }

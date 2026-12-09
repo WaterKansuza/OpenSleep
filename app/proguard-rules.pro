@@ -20,6 +20,7 @@
 -keep,includedescriptorclasses class org.opensleep.app.core.util.EncryptedBackupEnvelope** { *; }
 -keep,includedescriptorclasses class org.opensleep.app.core.util.GitHubReleaseDto** { *; }
 -keep,includedescriptorclasses class org.opensleep.app.core.util.GitHubAssetDto** { *; }
+-keep,includedescriptorclasses class org.opensleep.app.core.util.AppUpdateInfo** { *; }
 -keep,includedescriptorclasses class org.opensleep.app.data.local.db.** { *; }
 
 # 3. FileProvider & Room Database

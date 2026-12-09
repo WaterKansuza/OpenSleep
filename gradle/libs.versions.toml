@@ -10,7 +10,10 @@ kotlinxSerialization = "1.10.0"
 coroutines = "1.10.2"
 datastore = "1.1.4"
 oboe = "1.11.0"
+litert = "2.3.0"
 junit = "4.13.2"
+androidxTestExtJunit = "1.2.1"
+androidxTestRunner = "1.6.2"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version = "1.16.0" }
@@ -42,11 +45,14 @@ kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }
 
-# Audio DSP Native (Sẽ kích hoạt ở Phần 5)
+# Audio DSP Native & On-device ML
 google-oboe = { group = "com.google.oboe", name = "oboe", version.ref = "oboe" }
+google-litert = { group = "com.google.ai.edge.litert", name = "litert", version.ref = "litert" }
 
 # Testing
 junit = { group = "junit", name = "junit", version.ref = "junit" }
+androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidxTestExtJunit" }
+androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "androidxTestRunner" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

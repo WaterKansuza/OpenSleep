@@ -1,7 +1,6 @@
 package org.opensleep.app.ui.dashboard
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -14,27 +13,23 @@ import androidx.compose.material.icons.rounded.Coffee
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.WorkHistory
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import org.opensleep.app.R
 import org.opensleep.app.core.util.AlarmPermissionHelper
 import org.opensleep.app.core.util.AppUpdateInfo
-import org.opensleep.app.data.local.db.entity.SleepNoteEntity
 import org.opensleep.app.ui.theme.SleepPalette
-import org.opensleep.app.ui.theme.displayLabel
-import java.time.LocalTime
-import java.time.format.DateTimeFormatter
-import kotlin.math.abs
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -46,6 +41,7 @@ fun TodayScreen(
     onResetBedtime: () -> Unit,
     onUpdateWakeTime: (Int, Int) -> Unit,
     onToggleSmartWake: (Boolean) -> Unit,
+    onUpdateWorkNight: (Boolean, Int?, Int?) -> Unit = { _, _, _ -> },
     onStartSleep: () -> Unit,
     onStopTracking: () -> Unit,
     onStartPowerNap: () -> Unit = {},
@@ -72,6 +68,7 @@ fun TodayScreen(
     val notificationsEnabled = remember(permissionCheckTick) { AlarmPermissionHelper.areNotificationsEnabled(context) }
     var showWakePicker by remember { mutableStateOf(false) }
     var showBedtimePicker by remember { mutableStateOf(false) }
+    var showWorkEndPicker by remember { mutableStateOf(false) }
 
     val rec = uiState.recommendation
     val bedTotalMin = rec?.recommendedBedtimeMinutesOfDay ?: (22 * 60 + 30)
@@ -81,20 +78,14 @@ fun TodayScreen(
     val wakeHour = wakeTotalMin / 60
     val wakeMinute = wakeTotalMin % 60
 
-    fun shiftClock(totalMin: Int, delta: Int, apply: (Int, Int) -> Unit) {
-        val wrapped = ((totalMin + delta) % 1440 + 1440) % 1440
-        apply(wrapped / 60, wrapped % 60)
-    }
-
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(SleepPalette.BackgroundDark)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Header tối giản
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -102,13 +93,13 @@ fun TodayScreen(
         ) {
             Column {
                 Text(
-                    text = "OpenSleep",
+                    text = stringResource(R.string.app_name),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     color = SleepPalette.OnBackground
                 )
                 Text(
-                    text = "Chuẩn bị giấc ngủ",
+                    text = stringResource(R.string.today_subtitle),
                     style = MaterialTheme.typography.labelMedium,
                     color = SleepPalette.OnBackgroundMuted
                 )
@@ -121,7 +112,6 @@ fun TodayScreen(
             )
         }
 
-        // Cảnh báo nếu thiếu quyền hiện màn hình báo thức toàn màn hình hoặc thông báo
         if (!notificationsEnabled || !canFullScreen) {
             Surface(
                 color = SleepPalette.DebtHigh.copy(alpha = 0.14f),
@@ -137,11 +127,7 @@ fun TodayScreen(
                     Icon(Icons.Rounded.Alarm, contentDescription = null, tint = SleepPalette.DebtHigh)
                     Column(Modifier.weight(1f)) {
                         Text(
-                            text = if (!notificationsEnabled) {
-                                "Thông báo đang bị tắt"
-                            } else {
-                                "Thiếu quyền hiện màn hình tắt chuông"
-                            },
+                            text = if (!notificationsEnabled) "Thông báo đang bị tắt" else "Thiếu quyền hiện màn hình tắt chuông",
                             color = SleepPalette.OnBackground,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold
@@ -168,7 +154,6 @@ fun TodayScreen(
             }
         }
 
-        // Banner bản cập nhật GitHub Release (chỉ hiện khi có bản mới và chưa ẩn)
         availableUpdate?.let { upd ->
             Surface(
                 color = SleepPalette.SurfaceElevated,
@@ -184,28 +169,35 @@ fun TodayScreen(
                     Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = SleepPalette.StageRem)
                     Column(Modifier.weight(1f)) {
                         Text(
-                            text = "Có bản cập nhật ${upd.latestTag}",
+                            text = stringResource(R.string.update_banner_title, upd.latestTag),
                             color = SleepPalette.OnBackground,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Cập nhật trực tiếp không mất dữ liệu",
+                            text = stringResource(R.string.update_banner_subtitle),
                             color = SleepPalette.OnBackgroundMuted,
                             style = MaterialTheme.typography.labelSmall
                         )
                     }
                     TextButton(onClick = onOpenUpdateSettings) {
-                        Text("Cài đặt", color = SleepPalette.StageRem)
+                        Text(stringResource(R.string.update_action_install), color = SleepPalette.StageRem)
                     }
                     TextButton(onClick = onDismissUpdate) {
-                        Text("Ẩn", color = SleepPalette.OnBackgroundMuted)
+                        Text(stringResource(R.string.update_action_dismiss), color = SleepPalette.OnBackgroundMuted)
                     }
                 }
             }
         }
 
-        // 1. Giờ đi ngủ & Giờ thức dậy (chỉnh tự do từng 1 phút)
+        // Energy Score + Debt Confidence + High-Debt Safety Caution
+        TodayEnergyAndDebtCard(
+            analysis = uiState.analysis,
+            energyScore = uiState.energyScore,
+            chronotype = uiState.chronotype
+        )
+
+        // Sleep Window & Work Night Card
         Card(
             colors = CardDefaults.cardColors(containerColor = SleepPalette.SurfaceCard),
             shape = RoundedCornerShape(28.dp),
@@ -223,7 +215,10 @@ fun TodayScreen(
                 ) {
                     Text(
                         text = when {
-                            uiState.selectedSleepMode == TodaySleepModeOption.NAP -> "Gợi ý nghỉ ngắn"
+                            uiState.selectedSleepMode == TodaySleepModeOption.NAP ->
+                                stringResource(R.string.today_nap_header)
+                            rec?.isWorkNightApplied == true ->
+                                stringResource(R.string.today_work_night_title)
                             rec?.isCustomBedtimeActive == true -> "Giờ đi ngủ đã chọn"
                             else -> "Giờ đi ngủ đề xuất"
                         },
@@ -242,13 +237,13 @@ fun TodayScreen(
 
                 if (uiState.selectedSleepMode == TodaySleepModeOption.NAP) {
                     Text(
-                        text = "25 phút",
-                        fontSize = 48.sp,
+                        text = stringResource(R.string.today_nap_duration, uiState.powerNapDurationMin),
+                        fontSize = 44.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = SleepPalette.OnBackground
                     )
                     Text(
-                        text = "Power Nap ngắn giúp giảm mệt mỏi mà không vào sâu chu kỳ ngủ.",
+                        text = stringResource(R.string.today_nap_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = SleepPalette.OnBackgroundMuted
                     )
@@ -256,26 +251,25 @@ fun TodayScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { showBedtimePicker = true },
+                            .clickable(enabled = !uiState.workNightEnabled) { showBedtimePicker = true },
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.Bottom
                     ) {
                         Text(
-                            text = String.format("%02d:%02d", bedHour, bedMinute),
+                            text = String.format(Locale.getDefault(), "%02d:%02d", bedHour, bedMinute),
                             fontSize = 48.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = SleepPalette.OnBackground
                         )
-                        Text(
-                            text = "Chạm đặt phút",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = SleepPalette.StageRem,
-                            modifier = Modifier.padding(bottom = 10.dp)
-                        )
+                        if (!uiState.workNightEnabled) {
+                            Text(
+                                text = "Chạm đặt phút",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = SleepPalette.StageRem,
+                                modifier = Modifier.padding(bottom = 10.dp)
+                            )
+                        }
                     }
-
-                    // Nút tăng giảm chính xác từng 1 phút hoặc 15 phút cho Giờ đi ngủ — ĐÃ CHUYỂN VÀO PICKER
-                    // (Chạm vào giờ để mở TimePicker chỉnh phút)
 
                     val plannedMin = rec?.plannedSleepMinutes ?: 480
                     val needMin = rec?.personalSleepNeedMinutes ?: 480
@@ -285,6 +279,87 @@ fun TodayScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = SleepPalette.OnBackgroundMuted
                     )
+
+                    rec?.anchorWindow?.let { anchor ->
+                        Surface(
+                            color = SleepPalette.SurfaceElevated,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.today_anchor_badge,
+                                    formatClock(anchor.startMin),
+                                    formatClock(anchor.endMin)
+                                ) + if (!anchor.isOverlappingPlannedSleep) " (chưa trùng khung ngủ dự kiến)" else "",
+                                color = if (anchor.isOverlappingPlannedSleep) SleepPalette.OptimalGreen else SleepPalette.WarningAmber,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+
+                    // Work Night Toggle (1.2-J)
+                    Surface(
+                        color = SleepPalette.BackgroundCard,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (uiState.workNightEnabled) SleepPalette.StageRem.copy(alpha = 0.45f)
+                            else Color.White.copy(alpha = 0.08f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Rounded.WorkHistory, contentDescription = null, tint = SleepPalette.StageRem)
+                                    Column {
+                                        Text(
+                                            text = stringResource(R.string.today_work_night_title),
+                                            color = SleepPalette.OnBackground,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.today_work_night_subtitle),
+                                            color = SleepPalette.OnBackgroundMuted,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                }
+                                Switch(
+                                    checked = uiState.workNightEnabled,
+                                    onCheckedChange = { onUpdateWorkNight(it, null, null) }
+                                )
+                            }
+                            if (uiState.workNightEnabled) {
+                                TextButton(onClick = { showWorkEndPicker = true }) {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.today_work_end_label,
+                                            String.format(
+                                                Locale.getDefault(),
+                                                "%02d:%02d",
+                                                uiState.workNightEndHour,
+                                                uiState.workNightEndMinute
+                                            )
+                                        ),
+                                        color = SleepPalette.StageRem,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     rec?.debtRecoverySuggestion?.let { suggestion ->
                         Surface(
@@ -302,55 +377,51 @@ fun TodayScreen(
                         }
                     }
 
-                    // Giờ thức dậy mục tiêu + chỉnh từng phút
                     Surface(
                         color = SleepPalette.BackgroundCard,
                         shape = RoundedCornerShape(20.dp),
                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = !uiState.workNightEnabled) { showWakePicker = true }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { showWakePicker = true },
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text(
-                                        text = if (rec?.isWeekendScheduleApplied == true) {
-                                            "Giờ thức dậy (Ngày nghỉ)"
-                                        } else {
-                                            "Giờ thức dậy mục tiêu"
-                                        },
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = SleepPalette.OnBackgroundMuted
-                                    )
-                                    Text(
-                                        text = String.format("%02d:%02d", wakeHour, wakeMinute),
-                                        style = MaterialTheme.typography.headlineMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = SleepPalette.OnBackground
-                                    )
-                                }
+                            Column {
+                                Text(
+                                    text = if (rec?.isWeekendScheduleApplied == true) {
+                                        "Giờ thức dậy (Ngày nghỉ)"
+                                    } else {
+                                        "Giờ thức dậy mục tiêu"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = SleepPalette.OnBackgroundMuted
+                                )
+                                Text(
+                                    text = String.format(Locale.getDefault(), "%02d:%02d", wakeHour, wakeMinute),
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = SleepPalette.OnBackground
+                                )
+                            }
+                            if (!uiState.workNightEnabled) {
                                 Text(
                                     text = "Chạm đặt phút",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = SleepPalette.StageRem
                                 )
                             }
-                            // Nút shift giờ thức đã chuyển vào TimePicker — chạm vào giờ để chỉnh
                         }
                     }
                 }
             }
         }
 
-        // 2. Chọn chế độ ngủ & Nút Bắt đầu ngủ
+        // Start Sleep Mode & CTA
         Card(
             colors = CardDefaults.cardColors(containerColor = SleepPalette.SurfaceCard),
             shape = RoundedCornerShape(28.dp),
@@ -419,7 +490,6 @@ fun TodayScreen(
                     }
                 }
 
-                // Nút Power Nap 20p nhanh — chỉ hiện khi không ở chế độ NAP
                 if (uiState.selectedSleepMode != TodaySleepModeOption.NAP) {
                     OutlinedButton(
                         onClick = onStartPowerNap,
@@ -451,9 +521,15 @@ fun TodayScreen(
                 ) {
                     Text(
                         text = when (uiState.selectedSleepMode) {
-                            TodaySleepModeOption.NAP -> "Bắt đầu ngủ trưa"
-                            TodaySleepModeOption.ALARM -> "Bắt đầu ngủ · Hẹn " + String.format("%02d:%02d", wakeHour, wakeMinute)
-                            TodaySleepModeOption.NO_ALARM -> "Bắt đầu ngủ · Không chuông"
+                            TodaySleepModeOption.NAP ->
+                                stringResource(R.string.today_start_nap, uiState.powerNapDurationMin)
+                            TodaySleepModeOption.ALARM ->
+                                stringResource(
+                                    R.string.today_start_alarm,
+                                    String.format(Locale.getDefault(), "%02d:%02d", wakeHour, wakeMinute)
+                                )
+                            TodaySleepModeOption.NO_ALARM ->
+                                stringResource(R.string.today_start_no_alarm)
                         },
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 15.sp
@@ -462,7 +538,16 @@ fun TodayScreen(
             }
         }
 
-        // 3. Sau khi dậy: mặc định tắt popup bắt buộc, chỉ hiện thanh chọn nhanh tùy chọn
+        // Circadian Rhythm Forecast (1.2-C), Caffeine & Light Guidance (1.2-D, E),
+        // Strategic Nap (1.2-F), Capped Repayment Plan (1.2-G)
+        uiState.analysis?.let { analysis ->
+            CircadianForecastCard(forecast = analysis.circadianForecast)
+        }
+
+        rec?.let { recommendation ->
+            NightOwlGuidanceCards(recommendation = recommendation)
+        }
+
         uiState.pendingCheckInSessionId?.let { sessionId ->
             if (!uiState.optionalCheckInEnabled) {
                 Card(
@@ -560,205 +645,26 @@ fun TodayScreen(
             text = { TimePicker(state = pickerState) }
         )
     }
-}
 
-@Composable
-private fun SleepModeOptionTile(
-    title: String,
-    subtitle: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    accent: Color,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
-        color = if (selected) SleepPalette.SurfaceElevated else SleepPalette.BackgroundCard,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (selected) accent.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.1f)
+    if (showWorkEndPicker) {
+        val pickerState = rememberTimePickerState(
+            initialHour = uiState.workNightEndHour,
+            initialMinute = uiState.workNightEndMinute,
+            is24Hour = true
         )
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (selected) accent else SleepPalette.OnBackgroundMuted,
-                modifier = Modifier.size(18.dp)
-            )
-            Text(
-                text = title,
-                color = SleepPalette.OnBackground,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1
-            )
-            Text(
-                text = subtitle,
-                color = SleepPalette.OnBackgroundMuted,
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1
-            )
-        }
-    }
-}
-
-@Composable
-fun NightstandTrackingOverlay(
-    uiState: TodayUiState,
-    liveWaveFlow: Flow<Float>,
-    onStopTracking: () -> Unit
-) {
-    var currentTime by remember { mutableStateOf(LocalTime.now()) }
-    val waveSamples = remember { mutableStateListOf<Float>() }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            currentTime = LocalTime.now()
-            delay(1000L)
-        }
-    }
-
-    LaunchedEffect(uiState.tracking.isTracking) {
-        liveWaveFlow.collect { s ->
-            waveSamples.add(s)
-            if (waveSamples.size > 60) waveSamples.removeAt(0)
-        }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(SleepPalette.OledPureBlack)
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            text = "${uiState.tracking.trackingMode.name} · ${uiState.tracking.wakeMode.name}",
-            color = SleepPalette.OnBackgroundDim,
-            style = MaterialTheme.typography.labelSmall
+        AlertDialog(
+            onDismissRequest = { showWorkEndPicker = false },
+            title = { Text(stringResource(R.string.today_work_night_title)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    onUpdateWorkNight(true, pickerState.hour, pickerState.minute)
+                    showWorkEndPicker = false
+                }) { Text("Xác nhận") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showWorkEndPicker = false }) { Text("Hủy") }
+            },
+            text = { TimePicker(state = pickerState) }
         )
-
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = currentTime.format(DateTimeFormatter.ofPattern("HH:mm")),
-                fontSize = 68.sp,
-                fontWeight = FontWeight.Thin,
-                color = SleepPalette.OnBackgroundMuted
-            )
-            Text(
-                text = "Giai đoạn: ${uiState.tracking.currentStage.displayLabel()}",
-                color = SleepPalette.OnBackgroundMuted,
-                style = MaterialTheme.typography.bodyMedium
-            )
-            uiState.tracking.latestBreathingBpm?.let { bpm ->
-                Text(
-                    text = "Nhịp thở: ${String.format("%.1f", bpm)} lần/phút",
-                    color = SleepPalette.StageRem,
-                    style = MaterialTheme.typography.labelMedium
-                )
-            }
-            if (waveSamples.size > 4) {
-                Canvas(modifier = Modifier.fillMaxWidth(0.7f).height(44.dp)) {
-                    val path = Path()
-                    val maxAbs = maxOf(0.05f, waveSamples.maxOf { abs(it) })
-                    val step = size.width / (waveSamples.size - 1)
-                    waveSamples.forEachIndexed { idx, v ->
-                        val y = size.height / 2f - (v / maxAbs) * (size.height * 0.42f)
-                        if (idx == 0) path.moveTo(0f, y) else path.lineTo(idx * step, y)
-                    }
-                    drawPath(
-                        path = path,
-                        color = SleepPalette.StageRem.copy(alpha = 0.5f),
-                        style = Stroke(width = 2.dp.toPx())
-                    )
-                }
-            }
-        }
-
-        OutlinedButton(
-            onClick = onStopTracking,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(54.dp),
-            shape = RoundedCornerShape(18.dp),
-            border = BorderStroke(1.dp, SleepPalette.OnBackgroundDim),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = SleepPalette.OnBackgroundMuted)
-        ) {
-            Text("Thức dậy & Kết thúc theo dõi", fontWeight = FontWeight.SemiBold)
-        }
     }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun MorningCheckInDialog(
-    notes: List<SleepNoteEntity>,
-    onSubmit: (Int, Set<Long>, String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var energyScore by remember { mutableStateOf(4) }
-    val selectedNotes = remember { mutableStateListOf<Long>() }
-    var dreamText by remember { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Chào buổi sáng! Bạn thấy thế nào?") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Mức độ tỉnh táo: $energyScore/5")
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    (1..5).forEach { score ->
-                        FilterChip(
-                            selected = energyScore == score,
-                            onClick = { energyScore = score },
-                            label = { Text("$score") }
-                        )
-                    }
-                }
-                Text("Thói quen tối qua:", style = MaterialTheme.typography.labelMedium)
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    notes.forEach { note ->
-                        val checked = note.id in selectedNotes
-                        FilterChip(
-                            selected = checked,
-                            onClick = {
-                                if (checked) selectedNotes.remove(note.id) else selectedNotes.add(note.id)
-                            },
-                            label = { Text(note.name, maxLines = 1) }
-                        )
-                    }
-                }
-                OutlinedTextField(
-                    value = dreamText,
-                    onValueChange = { dreamText = it },
-                    label = { Text("Ghi nhanh giấc mơ (tùy chọn)") },
-                    singleLine = false,
-                    maxLines = 2
-                )
-            }
-        },
-        confirmButton = {
-            Button(onClick = { onSubmit(energyScore, selectedNotes.toSet(), dreamText) }) {
-                Text("Lưu")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Bỏ qua") }
-        }
-    )
 }

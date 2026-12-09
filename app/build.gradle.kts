@@ -67,6 +67,18 @@ android {
         }
     }
 
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("foss") {
+            dimension = "distribution"
+            buildConfigField("boolean", "ENABLE_SELF_UPDATER", "false")
+        }
+        create("github") {
+            dimension = "distribution"
+            buildConfigField("boolean", "ENABLE_SELF_UPDATER", "true")
+        }
+    }
+
     buildTypes {
         val releaseSigning = signingConfigs.getByName("release")
         val isSigningValid = releaseSigning.storeFile != null &&
@@ -76,9 +88,7 @@ android {
             !releaseSigning.keyPassword.isNullOrBlank()
 
         debug {
-            if (isSigningValid) {
-                signingConfig = releaseSigning
-            }
+            // Debug builds always use the default debug keystore
         }
         release {
             if (isSigningValid) {
@@ -107,6 +117,10 @@ android {
     androidResources {
         noCompress += "tflite"
     }
+
+    sourceSets {
+        getByName("androidTest").assets.directories.add("$projectDir/schemas")
+    }
 }
 
 ksp {
@@ -133,8 +147,12 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.google.oboe)
-    implementation("com.google.ai.edge.litert:litert:2.3.0")
+    implementation(libs.google.litert)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.androidx.room.testing)
+    androidTestImplementation(libs.androidx.room.testing)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.kotlinx.coroutines.test)
 }

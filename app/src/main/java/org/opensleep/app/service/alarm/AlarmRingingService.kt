@@ -20,6 +20,7 @@ import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import dagger.hilt.android.AndroidEntryPoint
@@ -59,6 +60,7 @@ class AlarmRingingService : Service() {
     private var currentAlarmLabel: String? = null
 
     companion object {
+        private const val TAG = "AlarmRingingService"
         const val ACTION_START_RINGING = "org.opensleep.app.ACTION_START_RINGING"
         const val ACTION_SNOOZE = "org.opensleep.app.ACTION_SNOOZE"
         const val ACTION_DISMISS = "org.opensleep.app.ACTION_DISMISS"
@@ -96,6 +98,7 @@ class AlarmRingingService : Service() {
                         action = NightTimeService.ACTION_STOP_TRACKING
                     }
                     runCatching { startService(stopTracking) }
+                        .onFailure { Log.w(TAG, "Failed to stop NightTimeService on alarm dismiss", it) }
                 }
                 stopSelfGracefully()
             }
@@ -155,6 +158,7 @@ class AlarmRingingService : Service() {
         // Khi màn hình đang sáng hoặc app ở foreground, Android không tự bật fullScreenIntent;
         // chủ động gọi startActivity để luôn hiện giao diện tắt chuông.
         runCatching { startActivity(fullScreenIntent) }
+            .onFailure { Log.w(TAG, "Failed to launch AlarmRingingActivity directly", it) }
     }
 
     private suspend fun startPlaybackAndVibration(alarmId: Long) {
@@ -188,6 +192,8 @@ class AlarmRingingService : Service() {
                 setVolume(0.30f, 0.30f)
                 start()
             }
+        }.onFailure { err ->
+            Log.e(TAG, "Failed to start alarm MediaPlayer with URI: $uri", err)
         }
 
         fadeJob?.cancel()
@@ -235,11 +241,13 @@ class AlarmRingingService : Service() {
             .build()
         audioFocusRequest = req
         runCatching { manager.requestAudioFocus(req) }
+            .onFailure { Log.w(TAG, "Failed to request alarm audio focus", it) }
     }
 
     private fun abandonAlarmAudioFocus() {
         audioFocusRequest?.let { req ->
             runCatching { audioManager?.abandonAudioFocusRequest(req) }
+                .onFailure { Log.w(TAG, "Failed to abandon alarm audio focus", it) }
         }
         audioFocusRequest = null
     }
@@ -266,7 +274,9 @@ class AlarmRingingService : Service() {
     }
 
     private fun releaseWakeLock() {
-        runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
+        runCatching {
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+        }.onFailure { Log.w(TAG, "Failed to release alarm WakeLock", it) }
         wakeLock = null
     }
 
@@ -276,7 +286,7 @@ class AlarmRingingService : Service() {
         runCatching {
             mediaPlayer?.stop()
             mediaPlayer?.release()
-        }
+        }.onFailure { Log.w(TAG, "Error stopping alarm MediaPlayer", it) }
         mediaPlayer = null
         vibrator?.cancel()
         abandonAlarmAudioFocus()
@@ -290,6 +300,7 @@ class AlarmRingingService : Service() {
         fadeJob?.cancel()
         gestureJob?.cancel()
         runCatching { mediaPlayer?.release() }
+            .onFailure { Log.w(TAG, "Error releasing MediaPlayer on destroy", it) }
         mediaPlayer = null
         vibrator?.cancel()
         abandonAlarmAudioFocus()
@@ -321,6 +332,7 @@ class AlarmRingingService : Service() {
                 enableVibration(false)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 runCatching { setBypassDnd(true) }
+                    .onFailure { Log.d(TAG, "setBypassDnd unavailable", it) }
             }
             manager.createNotificationChannel(channel)
         }

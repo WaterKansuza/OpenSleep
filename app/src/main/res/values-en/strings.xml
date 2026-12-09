@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OpenSleep</string>
+
+    <!-- Tabs -->
+    <string name="tab_today">Today</string>
+    <string name="tab_history">History</string>
+    <string name="tab_settings">Settings</string>
+
+    <!-- Notifications & Services -->
+    <string name="notif_tracking_channel_name">Sleep Tracking</string>
+    <string name="notif_tracking_title">OpenSleep is tracking your sleep</string>
+    <string name="notif_tracking_body">100% local on-device processing</string>
+    <string name="notif_tracking_stop_action">Wake Up &amp; Save</string>
+    <string name="notif_upcoming_fallback">soon</string>
+    <string name="notif_winddown_channel_name">Wind-down &amp; Caffeine Reminders</string>
+    <string name="notif_winddown_title">Wind down for sleep (%1$s)</string>
+    <string name="notif_winddown_body">Dim bright screens and unwind before bed.</string>
+    <string name="notif_winddown_snooze_15m">Snooze 15m</string>
+    <string name="notif_caffeine_title">Caffeine Cutoff</string>
+    <string name="notif_caffeine_body">Avoid caffeine from now on to protect your sleep at %1$s.</string>
+
+    <!-- Updater -->
+    <string name="update_no_release_yet">No GitHub release published yet</string>
+    <string name="update_signature_mismatch">Downloaded APK signing certificate does not match installed app — aborted for your safety.</string>
+    <string name="update_download_failed">Failed to download update</string>
+    <string name="update_banner_title">Update %1$s available</string>
+    <string name="update_banner_subtitle">Direct update preserving local data</string>
+    <string name="update_action_install">Install</string>
+    <string name="update_action_dismiss">Dismiss</string>
+
+    <!-- Default Sleep Notes -->
+    <string name="note_default_coffee">Late Coffee</string>
+    <string name="note_default_alcohol">Alcohol</string>
+    <string name="note_default_stress">Stress</string>
+    <string name="note_default_workout">Workout</string>
+    <string name="note_default_reading">Reading</string>
+    <string name="note_default_late_meal">Late Meal</string>
+
+    <!-- CSV / PDF Export -->
+    <string name="export_csv_header">Date,Source,WakeMode,AsleepTime,WakeTime,TST_Min,TIB_Min,SOL_Min,WASO_Min,Efficiency_Pct,Rating</string>
+    <string name="export_csv_no_data">No_Data</string>
+    <string name="export_csv_summary"># OpenSleep Report,%1$s,Coverage %2$d/%3$d,Avg %4$d min,Non-diagnostic wellness heuristic</string>
+    <string name="export_pdf_title">OpenSleep - Sleep Health Report</string>
+    <string name="export_pdf_cont_header">OpenSleep - Nightly Details (continued)</string>
+    <string name="export_pdf_range">Range: %1$s (%2$s -> %3$s)</string>
+    <string name="export_pdf_coverage">Real data coverage: %1$d/%2$d nights (%3$d%%)</string>
+    <string name="export_pdf_section_overview">1. Duration &amp; Quality Overview (Sensor Estimates)</string>
+    <string name="export_pdf_avg_med">• Avg sleep/night: %1$dh %2$dm | Median: %3$dh %4$dm</string>
+    <string name="export_pdf_eff_sol_waso">• Avg Efficiency: %1$s | Avg SOL: %2$s | Avg WASO: %3$s</string>
+    <string name="export_pdf_sources">• Data sources: %1$s</string>
+    <string name="export_pdf_section_regularity">2. Sleep Regularity &amp; Social Jetlag</string>
+    <string name="export_pdf_bedtime_var">• Typical bedtime: %1$s (±%2$dm)</string>
+    <string name="export_pdf_wake_mid">• Typical wake time: %1$s (±%2$dm) | Midpoint: %3$s</string>
+    <string name="export_pdf_social_jetlag">• Social Jetlag (work vs rest days): %1$d min</string>
+    <string name="export_pdf_section_nights">3. Nightly Breakdown</string>
+    <string name="export_pdf_disclaimer">100% offline local wellness estimate — not a medical or diagnostic device.</string>
+    <string name="export_pdf_page">Page</string>
+
+    <!-- Today Screen & Night-Owl -->
+    <string name="today_subtitle">Sleep assistant for late-night schedules</string>
+    <string name="non_diagnostic_disclaimer">Non-diagnostic wellness estimate</string>
+    <string name="today_energy_title">Today Energy Score</string>
+    <string name="today_energy_score">%1$d / 100</string>
+    <string name="today_debt_label">14-day Sleep Debt: %1$dh %2$dm</string>
+    <string name="today_confidence_label">Confidence: %1$d%% (%2$d/14 days recorded)</string>
+    <string name="today_low_confidence_hint">%1$d missing days in window — untracked days have no sleep record.</string>
+    <string name="today_safety_caution_title">High Sleep Debt Safety Notice</string>
+    <string name="today_safety_caution_body">Estimated sleep debt is high and may reduce alertness. Use caution when driving or doing high-focus tasks.</string>
+    <string name="today_work_night_title">Work Night Mode</string>
+    <string name="today_work_night_subtitle">Shift recommended sleep window after your work end time</string>
+    <string name="today_work_end_label">Work ends at %1$s</string>
+    <string name="today_anchor_badge">Anchor Sleep Core: %1$s – %2$s</string>
+    <string name="today_circadian_title">Circadian Rhythm Forecast (Process C)</string>
+    <string name="today_circadian_morning">Morning Peak</string>
+    <string name="today_circadian_dip">Afternoon Dip</string>
+    <string name="today_circadian_evening">Evening Peak</string>
+    <string name="today_circadian_melatonin">Melatonin Window</string>
+    <string name="today_guidance_title">Circadian, Caffeine &amp; Light Guidance</string>
+    <string name="today_caffeine_cutoff">Caffeine cutoff: %1$s</string>
+    <string name="today_light_avoid">Avoid bright/blue light from: %1$s</string>
+    <string name="today_light_seek">Seek bright light: %1$s – %2$s</string>
+    <string name="today_strategic_nap_title">Strategic Nap Suggestion (%1$dm)</string>
+    <string name="today_strategic_nap_window">Optimal window: %1$s – %2$s</string>
+    <string name="today_strategic_nap_cutoff">Avoid napping after %1$s to protect main sleep onset.</string>
+    <string name="today_repayment_title">Capped Sleep Debt Repayment Plan</string>
+    <string name="today_repayment_step">Night %1$d: +%2$dm extra sleep (debt -> %3$dh %4$dm)</string>
+    <string name="today_nap_header">Power Nap</string>
+    <string name="today_nap_duration">%1$d min</string>
+    <string name="today_nap_desc">A short Power Nap restores alertness without entering deep sleep inertia.</string>
+    <string name="today_start_nap">Start Power Nap (%1$dm)</string>
+    <string name="today_start_alarm">Start Sleep · Alarm %1$s</string>
+    <string name="today_start_no_alarm">Start Sleep · No Alarm</string>
+
+    <!-- History & Reports -->
+    <string name="history_title">Details &amp; Reports</string>
+    <string name="history_tab_nights">Nights</string>
+    <string name="history_tab_reports">Reports</string>
+    <string name="history_tab_dreams">Dreams</string>
+    <string name="history_tab_habits">Habits</string>
+    <string name="history_range_7d">7 days</string>
+    <string name="history_range_30d">30 days</string>
+    <string name="history_range_custom">Custom</string>
+    <string name="history_social_jetlag">Social Jetlag (work vs rest midpoint shift): %1$d min</string>
+    <string name="history_dream_search">Search dream journal...</string>
+    <string name="history_dream_empty">No dream journal entries yet.</string>
+    <string name="history_habits_empty">No sleep notes linked to sessions yet.</string>
+    <string name="history_passive_rem_note">Note: Passive mode REM stage is a heuristic estimate only.</string>
+    <string name="history_missing_days_note">Dimmed bars = days with no tracking data.</string>
+
+    <!-- Settings & Alarms -->
+    <string name="settings_title">Settings &amp; Alarms</string>
+    <string name="settings_night_owl_title">Chronotype &amp; Late-Night Schedule</string>
+    <string name="settings_chronotype_label">Chronotype</string>
+    <string name="settings_chronotype_quiz_btn">Take 5-question quiz</string>
+    <string name="settings_anchor_title">Fixed Anchor Sleep (4h Core)</string>
+    <string name="settings_anchor_subtitle">Keep a consistent 4-hour core sleep window even on late work nights</string>
+    <string name="settings_caffeine_title">Caffeine cutoff reminder</string>
+    <string name="settings_winddown_lead">Wind-down lead time (min)</string>
+    <string name="settings_add_alarm">Add Alarm</string>
+    <string name="settings_sonar_experimental">18.75 kHz Ultrasonic Sonar (Experimental)</string>
+    <string name="settings_sonar_yamnet_note">Note: Passive tracking is the battery-friendly default. Enabling Experimental Sonar pauses YAMNet sound classification.</string>
+    <string name="settings_battery_ai_title">Battery, AI &amp; Privacy</string>
+</resources>

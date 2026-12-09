@@ -10,6 +10,7 @@ import org.opensleep.app.data.local.db.SessionType
 import org.opensleep.app.data.local.db.SleepStage
 import org.opensleep.app.data.local.db.TrackingMode
 import org.opensleep.app.data.local.db.WakeMode
+import org.opensleep.app.data.local.db.entity.AlarmConfigEntity
 import org.opensleep.app.data.local.db.entity.DailySleepDebtSnapshotEntity
 import org.opensleep.app.data.local.db.entity.DreamJournalEntity
 import org.opensleep.app.data.local.db.entity.MoodEntryEntity
@@ -25,9 +26,14 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.util.concurrent.CopyOnWriteArrayList
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.random.Random
 
 /**
@@ -39,8 +45,16 @@ class SleepRecordRepository @Inject constructor(
     private val store: SleepRecordStore,
     private val engine: SleepDebtEngine
 ) {
+    private val debtRecalculatedListeners = CopyOnWriteArrayList<suspend () -> Unit>()
+
     @Volatile
     var onDebtRecalculated: (suspend () -> Unit)? = null
+
+    fun addOnDebtRecalculatedListener(listener: suspend () -> Unit) {
+        if (!debtRecalculatedListeners.contains(listener)) {
+            debtRecalculatedListeners.add(listener)
+        }
+    }
 
     fun observeProfile(): Flow<UserSleepProfileEntity> = flow {
         store.ensureLegacyDemoBackfill()
@@ -105,6 +119,17 @@ class SleepRecordRepository @Inject constructor(
     }
 
     fun observeAllNotes(): Flow<List<SleepNoteEntity>> = store.observeAllNotes()
+
+    fun observeAllSessionNoteCrossRefs(): Flow<List<SessionNoteCrossRef>> =
+        store.observeAllSessionNoteCrossRefs()
+
+    fun observeAllDreams(): Flow<List<DreamJournalEntity>> = store.observeAllDreams()
+
+    fun observeMoodsInRange(startEpochDay: Long, endEpochDay: Long): Flow<List<MoodEntryEntity>> =
+        store.observeMoodsInRange(startEpochDay, endEpochDay)
+
+    fun observeSoundEventsInRange(startEpochDay: Long, endEpochDay: Long): Flow<List<SoundEventEntity>> =
+        store.observeSoundEventsInRange(startEpochDay, endEpochDay)
 
     suspend fun getSessionById(sessionId: Long): SleepSessionEntity? {
         store.ensureLegacyDemoBackfill()
@@ -183,6 +208,7 @@ class SleepRecordRepository @Inject constructor(
         val sleepMs = sleepMinutes * 60_000L
         val startMs = wakeMs - sleepMs
         val offsetSec = zoneId.rules.getOffset(wakeInstant).totalSeconds
+        val wakeReferenceEpochDay = wakeInstant.atZone(zoneId).toLocalDate().toEpochDay()
 
         val awakeMs = if (generateDemoStages) (sleepMs * 0.04).toLong() else 0L
         val remMs = if (generateDemoStages) (sleepMs * 0.22).toLong() else 0L
@@ -191,7 +217,7 @@ class SleepRecordRepository @Inject constructor(
 
         val sessionId = store.insertSession(
             SleepSessionEntity(
-                referenceDateEpochDay = epochDay,
+                referenceDateEpochDay = wakeReferenceEpochDay,
                 sessionType = SessionType.NIGHT,
                 trackingMode = TrackingMode.MANUAL,
                 wakeMode = wakeMode,
@@ -344,10 +370,12 @@ class SleepRecordRepository @Inject constructor(
 
     suspend fun importBackupSnapshot(
         profile: BackupProfileData,
-        bundles: List<BackupSessionBundle>
+        bundles: List<BackupSessionBundle>,
+        notes: List<SleepNoteEntity> = emptyList(),
+        alarms: List<AlarmConfigEntity> = emptyList()
     ): Int {
         store.ensureLegacyDemoBackfill()
-        val (importedCount, maxEpochDay) = store.importBackupTransaction(profile, bundles)
+        val (importedCount, maxEpochDay) = store.importBackupTransaction(profile, bundles, notes, alarms)
         if (maxEpochDay > 0L) {
             recalculateAfterSessionChange(maxEpochDay)
         }
@@ -370,11 +398,12 @@ class SleepRecordRepository @Inject constructor(
             it.sessionType == SessionType.NIGHT && !it.isIncomplete
         }
         val updatedWakeMin = if (nightSessions.isNotEmpty()) {
-            nightSessions.takeLast(7).map { s ->
+            val wakeMins = nightSessions.takeLast(7).map { s ->
                 val offset = ZoneOffset.ofTotalSeconds(s.zoneOffsetSeconds)
                 val localWake = Instant.ofEpochMilli(s.wakeUpTimeMs).atOffset(offset).toLocalTime()
                 localWake.hour * 60 + localWake.minute
-            }.average().roundToInt()
+            }
+            circularMeanMinutes(wakeMins)
         } else {
             currentProfile.typicalWakeMinutesOfDay
         }
@@ -419,5 +448,20 @@ class SleepRecordRepository @Inject constructor(
         }
         store.upsertSnapshots(snapshotsToSave)
         onDebtRecalculated?.invoke()
+        debtRecalculatedListeners.forEach { it.invoke() }
+    }
+
+    private fun circularMeanMinutes(minutesList: List<Int>): Int {
+        if (minutesList.isEmpty()) return 0
+        var sinSum = 0.0
+        var cosSum = 0.0
+        for (m in minutesList) {
+            val rad = (m.toDouble() / 1440.0) * 2.0 * PI
+            sinSum += sin(rad)
+            cosSum += cos(rad)
+        }
+        var angle = atan2(sinSum / minutesList.size, cosSum / minutesList.size)
+        if (angle < 0.0) angle += 2.0 * PI
+        return (((angle / (2.0 * PI)) * 1440.0).roundToInt() % 1440 + 1440) % 1440
     }
 }

@@ -87,6 +87,7 @@ class SleepSensingTest {
         sonar: FakeSonarHardwarePort,
         repo: SleepRecordRepository,
         pollingDispatcher: TestDispatcher,
+        sonarExperimentalEnabled: Boolean = true,
         useRealYieldDelay: Boolean = true,
         nowMsRef: () -> Long = { 1_000L }
     ): DefaultSleepSensing {
@@ -95,6 +96,7 @@ class SleepSensingTest {
             sonarHardware = sonar,
             sleepRecordRepository = repo,
             isSoundClassificationEnabled = { true },
+            isSonarExperimentalEnabled = { sonarExperimentalEnabled },
             nowMsProvider = nowMsRef,
             delayFn = { ms -> if (useRealYieldDelay) delay(ms) },
             ioContext = Dispatchers.Unconfined,

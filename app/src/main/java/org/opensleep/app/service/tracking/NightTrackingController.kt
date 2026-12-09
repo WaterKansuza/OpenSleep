@@ -17,6 +17,8 @@ import org.opensleep.app.data.local.db.entity.SleepSessionEntity
 import org.opensleep.app.data.local.db.entity.SoundEventEntity
 import org.opensleep.app.data.repository.SleepRecordRepository
 import org.opensleep.app.data.repository.UserPreferencesSource
+import java.time.Instant
+import java.time.ZoneOffset
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.CoroutineContext
@@ -200,7 +202,6 @@ class NightTrackingController(
                 val rawEpochs = sleepRecordRepository.getEpochsForSession(sessionId)
                 if (session != null) {
                     val endMs = clock.nowMs()
-                    val refDay = clock.todayEpochDay()
                     val epochs = postProcessNightEpochs(rawEpochs)
 
                     val lightMs = epochs.count { it.stage == SleepStage.LIGHT } * EPOCH_INTERVAL_MS
@@ -214,6 +215,10 @@ class NightTrackingController(
                         ?: session.startTimeMs
                     val lastWake = epochs.lastOrNull { it.stage != SleepStage.AWAKE }?.timestampMs
                         ?: endMs
+                    val refDay = Instant.ofEpochMilli(lastWake)
+                        .atOffset(ZoneOffset.ofTotalSeconds(session.zoneOffsetSeconds))
+                        .toLocalDate()
+                        .toEpochDay()
 
                     val finalWakeMode = _state.value.wakeMode
                     val draftSession = session.copy(
