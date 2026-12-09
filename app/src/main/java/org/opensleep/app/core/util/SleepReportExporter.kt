@@ -11,7 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.opensleep.app.data.local.db.SessionType
 import org.opensleep.app.data.local.db.entity.SleepSessionEntity
-import org.opensleep.app.domain.engine.SleepQualityEngine
+import org.opensleep.app.domain.engine.SleepInsightsEngine
 import org.opensleep.app.domain.model.SleepHealthReport
 import java.time.Instant
 import java.time.LocalDate
@@ -23,7 +23,7 @@ import javax.inject.Singleton
 @Singleton
 class SleepReportExporter @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val qualityEngine: SleepQualityEngine
+    private val insightsEngine: SleepInsightsEngine
 ) {
     suspend fun exportCsvToUri(
         targetUri: Uri,
@@ -48,11 +48,7 @@ class SleepReportExporter @Inject constructor(
                 if (main == null) {
                     sb.append("${dateStr},Khong_Co_Du_Lieu,,,,,,,,,\n")
                 } else {
-                    val metrics = qualityEngine.computeMetrics(
-                        main,
-                        emptyList(),
-                        isDemoData = false
-                    )
+                    val metrics = insightsEngine.computeNightMetrics(main)
             
                     val offset = ZoneOffset.ofTotalSeconds(main.zoneOffsetSeconds)
             
@@ -176,7 +172,7 @@ sb.append(
 
             nightRows.forEach { s ->
                 val dStr = LocalDate.ofEpochDay(s.referenceDateEpochDay).toString()
-                val m = qualityEngine.computeMetrics(s, emptyList(), isDemoData = false)
+                val m = insightsEngine.computeNightMetrics(s)
                 val line = "${dStr} | ${s.trackingMode.name} | Ngủ ${m.tstMinutes / 60}h${m.tstMinutes % 60}p | SE ${m.sleepEfficiencyPct ?: "--"}%"
                 canvas.drawText(line, left, y, bodyPaint)
                 y += 15f

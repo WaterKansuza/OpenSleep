@@ -17,8 +17,8 @@ class BedtimeReminderReceiver : BroadcastReceiver() {
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != BedtimeReminderScheduler.ACTION_BEDTIME_REMINDER) return
-        val bedtimeLabel = intent.getStringExtra(BedtimeReminderScheduler.EXTRA_BEDTIME_LABEL) ?: "sắp tới"
+        if (intent.action != AlarmContract.ACTION_BEDTIME_REMINDER) return
+        val bedtimeLabel = intent.getStringExtra(AlarmContract.EXTRA_BEDTIME_LABEL) ?: "sắp tới"
 
         val manager = context.getSystemService(NotificationManager::class.java)
         if (manager.getNotificationChannel(CHANNEL_ID) == null) {

@@ -1,5 +1,6 @@
 package org.opensleep.app.data.local.db.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -30,5 +31,7 @@ data class SleepSessionEntity(
     val microAwakeningsCount: Int = 0,
     val sleepQualityFactor: Float = 1.0f, // [0.75f .. 1.05f]
     val sleepRating: Int? = null,       // 1..5 sao do user đánh giá sáng hôm sau
-    val isIncomplete: Boolean = false
+    val isIncomplete: Boolean = false,
+    @ColumnInfo(defaultValue = "0")
+    val isDemo: Boolean = false
 )

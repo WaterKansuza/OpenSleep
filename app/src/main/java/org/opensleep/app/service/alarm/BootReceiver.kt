@@ -12,14 +12,14 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class BootReceiver : BroadcastReceiver() {
 
-    @Inject lateinit var alarmScheduler: AlarmScheduler
+    @Inject lateinit var sleepScheduleManager: SleepScheduleManager
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
             val pendingResult = goAsync()
             CoroutineScope(Dispatchers.IO).launch {
                 try {
-                    alarmScheduler.rescheduleAllEnabledAlarms()
+                    sleepScheduleManager.restoreAllOnBoot()
                 } finally {
                     pendingResult.finish()
                 }

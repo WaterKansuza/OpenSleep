@@ -11,18 +11,13 @@ import org.opensleep.app.core.util.AppUpdateInfo
 import org.opensleep.app.core.util.DownloadUpdateState
 import org.opensleep.app.core.util.GitHubUpdateManager
 import org.opensleep.app.core.util.LocalBackupManager
-import org.opensleep.app.data.local.db.dao.AlarmDao
-import org.opensleep.app.data.local.db.dao.SleepDebtDao
-import org.opensleep.app.data.local.db.dao.SleepSessionDao
 import org.opensleep.app.data.local.db.entity.AlarmConfigEntity
 import org.opensleep.app.data.local.db.entity.UserSleepProfileEntity
-import org.opensleep.app.data.repository.SleepDebtRepository
+import org.opensleep.app.data.repository.SleepRecordRepository
 import org.opensleep.app.data.repository.UserPreferencesRepository
 import org.opensleep.app.data.repository.UserPreferencesState
-import org.opensleep.app.domain.engine.WakeTimePlannerEngine
-import org.opensleep.app.service.alarm.AlarmScheduler
-import org.opensleep.app.service.alarm.BedtimeReminderScheduler
-import org.opensleep.app.service.tracking.SonarNativeBridge
+import org.opensleep.app.service.alarm.SleepScheduleManager
+import org.opensleep.app.service.tracking.SleepSensing
 import java.time.LocalDate
 import javax.inject.Inject
 
@@ -49,15 +44,10 @@ data class SettingsUiState(
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
-    private val sleepDebtDao: SleepDebtDao,
-    private val sleepSessionDao: SleepSessionDao,
-    private val sleepDebtRepository: SleepDebtRepository,
+    private val sleepRecordRepository: SleepRecordRepository,
     private val userPreferencesRepository: UserPreferencesRepository,
-    private val wakeTimePlannerEngine: WakeTimePlannerEngine,
-    private val alarmDao: AlarmDao,
-    private val alarmScheduler: AlarmScheduler,
-    private val bedtimeReminderScheduler: BedtimeReminderScheduler,
-    private val sonarBridge: SonarNativeBridge,
+    private val sleepScheduleManager: SleepScheduleManager,
+    private val sleepSensing: SleepSensing,
     private val backupManager: LocalBackupManager,
     private val gitHubUpdateManager: GitHubUpdateManager
 ) : ViewModel() {
@@ -65,13 +55,13 @@ class SettingsViewModel @Inject constructor(
     private val extraState = MutableStateFlow(SettingsExtraState())
 
     val uiState: StateFlow<SettingsUiState> = combine(
-        sleepDebtDao.observeProfile(),
+        sleepRecordRepository.observeProfile(),
         userPreferencesRepository.preferencesFlow,
-        alarmDao.observeAlarms(),
+        sleepScheduleManager.observeAlarms(),
         extraState
     ) { profile, prefs, alarms, extra ->
         SettingsUiState(
-            profile = profile ?: UserSleepProfileEntity(),
+            profile = profile,
             preferences = prefs,
             alarms = alarms,
             isCalibrating = extra.isCalibrating,
@@ -86,14 +76,14 @@ class SettingsViewModel @Inject constructor(
     fun updateWeekdayWakeTime(hour: Int, minute: Int) {
         viewModelScope.launch {
             userPreferencesRepository.setWeekdayWakeTime(hour, minute)
-            syncBedtimeReminder()
+            sleepScheduleManager.syncBedtimeReminder()
         }
     }
 
     fun updateWeekendSchedule(enabled: Boolean, hour: Int? = null, minute: Int? = null) {
         viewModelScope.launch {
             userPreferencesRepository.setWeekendSchedule(enabled, hour, minute)
-            syncBedtimeReminder()
+            sleepScheduleManager.syncBedtimeReminder()
         }
     }
 
@@ -102,7 +92,7 @@ class SettingsViewModel @Inject constructor(
             val currentMask = uiState.value.preferences.restDaysBitmask
             val updated = currentMask xor (1 shl dayIndex)
             userPreferencesRepository.setRestDaysBitmask(updated)
-            syncBedtimeReminder()
+            sleepScheduleManager.syncBedtimeReminder()
         }
     }
 
@@ -122,8 +112,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             userPreferencesRepository.setSoundRetentionDays(days)
             if (days > 0) {
-                val cutoffDay = LocalDate.now().toEpochDay() - days
-                val deleted = sleepSessionDao.deleteSoundEventsBeforeDay(cutoffDay)
+                val deleted = sleepRecordRepository.pruneOldSoundEvents(days)
                 if (deleted > 0) {
                     extraState.update { it.copy(statusMessage = "Đã dọn $deleted sự kiện âm thanh cũ hơn $days ngày.") }
                 }
@@ -134,23 +123,8 @@ class SettingsViewModel @Inject constructor(
     fun setBedtimeReminderEnabled(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setBedtimeReminderEnabled(enabled)
-            syncBedtimeReminder()
+            sleepScheduleManager.syncBedtimeReminder()
         }
-    }
-
-    private suspend fun syncBedtimeReminder() {
-        val prefs = userPreferencesRepository.getSnapshot()
-        val profile = sleepDebtDao.getProfile() ?: UserSleepProfileEntity()
-        val today = LocalDate.now()
-        val todayEpoch = today.toEpochDay()
-        val rec = wakeTimePlannerEngine.computeRecommendation(
-            prefs = prefs,
-            personalSleepNeedMinutes = if (profile.autoCalibrateEnabled) profile.calibratedSleepNeedMinutes else profile.targetSleepNeedMinutes,
-            recentSessions = sleepSessionDao.getSessionsInRange(todayEpoch - 21, todayEpoch),
-            estimatedDebtMinutes = 0,
-            today = today
-        )
-        bedtimeReminderScheduler.syncReminder(prefs.bedtimeReminderEnabled, rec.recommendedBedtimeMinutesOfDay)
     }
 
     fun setPowerNapDuration(minutes: Int) {
@@ -241,41 +215,32 @@ class SettingsViewModel @Inject constructor(
 
     fun updateTargetSleepNeed(minutes: Int) {
         viewModelScope.launch {
-            val cur = sleepDebtDao.getProfile() ?: UserSleepProfileEntity()
-            sleepDebtDao.upsertProfile(cur.copy(targetSleepNeedMinutes = minutes))
-            sleepDebtRepository.recalculateAfterSessionChange(LocalDate.now().toEpochDay())
+            sleepRecordRepository.updateTargetSleepNeed(minutes)
         }
     }
 
     fun toggleAutoCalibrate(enabled: Boolean) {
         viewModelScope.launch {
-            val cur = sleepDebtDao.getProfile() ?: UserSleepProfileEntity()
-            sleepDebtDao.upsertProfile(cur.copy(autoCalibrateEnabled = enabled))
-            sleepDebtRepository.recalculateAfterSessionChange(LocalDate.now().toEpochDay())
+            sleepRecordRepository.toggleAutoCalibrate(enabled)
         }
     }
 
     fun toggleAlarm(alarm: AlarmConfigEntity, enabled: Boolean) {
         viewModelScope.launch {
-            val updated = alarm.copy(isEnabled = enabled)
-            alarmDao.upsertAlarm(updated)
-            alarmScheduler.scheduleAlarm(updated)
+            sleepScheduleManager.toggleAlarm(alarm, enabled)
         }
     }
 
     fun deleteAlarm(alarm: AlarmConfigEntity) {
         viewModelScope.launch {
-            alarmScheduler.cancelAlarm(alarm.id)
-            alarmDao.deleteAlarm(alarm)
+            sleepScheduleManager.deleteAlarm(alarm)
         }
     }
 
     fun runSonarCalibration() {
         viewModelScope.launch {
             extraState.update { it.copy(isCalibrating = true) }
-            val (supported, snr) = sonarBridge.runHardwareCalibrationTest()
-            val cur = sleepDebtDao.getProfile() ?: UserSleepProfileEntity()
-            sleepDebtDao.upsertProfile(cur.copy(sonarHardwareSupported = supported))
+            val (supported, snr) = sleepSensing.runHardwareCalibration()
             val msg = if (supported) {
                 "Đạt chuẩn Sonar siêu âm!"
             } else {

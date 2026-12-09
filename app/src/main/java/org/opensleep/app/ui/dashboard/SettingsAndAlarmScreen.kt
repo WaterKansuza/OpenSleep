@@ -25,6 +25,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.opensleep.app.BuildConfig
+import org.opensleep.app.core.util.AlarmPermissionHelper
 import org.opensleep.app.core.util.BatteryOptimizationHelper
 import org.opensleep.app.core.util.DownloadUpdateState
 import org.opensleep.app.data.local.db.entity.AlarmConfigEntity
@@ -56,6 +57,7 @@ fun SettingsAndAlarmScreen(
     onImportBackup: (Uri, String?) -> Unit,
     onCheckBackupEncrypted: suspend (Uri) -> Boolean,
     onClearMessage: () -> Unit,
+    permissionCheckTick: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -530,7 +532,9 @@ fun SettingsAndAlarmScreen(
                 uiState.lastCalibSnrDb?.let { snr ->
                     Text("SNR: ${String.format("%.1f", snr)} dB", color = SleepPalette.StageRem)
                 }
-                val ignoringBattery = BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context)
+                val ignoringBattery = remember(permissionCheckTick) {
+                    BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context)
+                }
                 if (!ignoringBattery) {
                     OutlinedButton(
                         onClick = { context.startActivity(BatteryOptimizationHelper.buildRequestIgnoreBatteryIntent(context)) },
@@ -543,6 +547,47 @@ fun SettingsAndAlarmScreen(
                     Text(BatteryOptimizationHelper.getManufacturerGuidance(), color = SleepPalette.OnBackgroundMuted, style = MaterialTheme.typography.labelSmall)
                 } else {
                     Text("Đã cấp quyền chạy xuyên đêm an toàn.", color = SleepPalette.OptimalGreen, style = MaterialTheme.typography.labelSmall)
+                }
+
+                val canFullScreen = remember(permissionCheckTick) {
+                    AlarmPermissionHelper.canUseFullScreenIntent(context)
+                }
+                val notificationsEnabled = remember(permissionCheckTick) {
+                    AlarmPermissionHelper.areNotificationsEnabled(context)
+                }
+                if (!notificationsEnabled || !canFullScreen) {
+                    OutlinedButton(
+                        onClick = {
+                            val intent = if (!notificationsEnabled) {
+                                AlarmPermissionHelper.buildAppNotificationSettingsIntent(context)
+                            } else {
+                                AlarmPermissionHelper.buildManageFullScreenIntentSettingsIntent(context)
+                            }
+                            runCatching { context.startActivity(intent) }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.NotificationsActive, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (!notificationsEnabled) {
+                                "Bật thông báo báo thức"
+                            } else {
+                                "Bật hiển thị báo thức toàn màn hình"
+                            }
+                        )
+                    }
+                    Text(
+                        "Android 14+ yêu cầu quyền này để tự mở màn hình dừng tiếng khi khóa máy.",
+                        color = SleepPalette.OnBackgroundMuted,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                } else {
+                    Text(
+                        "Đã cấp quyền hiện màn hình báo thức toàn màn hình.",
+                        color = SleepPalette.OptimalGreen,
+                        style = MaterialTheme.typography.labelSmall
+                    )
                 }
             }
         }

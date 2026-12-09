@@ -21,11 +21,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import org.opensleep.app.core.util.AlarmPermissionHelper
 import org.opensleep.app.core.util.AppUpdateInfo
 import org.opensleep.app.data.local.db.entity.SleepNoteEntity
 import org.opensleep.app.ui.theme.SleepPalette
@@ -53,6 +55,7 @@ fun TodayScreen(
     availableUpdate: AppUpdateInfo? = null,
     onOpenUpdateSettings: () -> Unit = {},
     onDismissUpdate: () -> Unit = {},
+    permissionCheckTick: Int = 0,
     modifier: Modifier = Modifier
 ) {
     if (uiState.tracking.isTracking) {
@@ -64,6 +67,9 @@ fun TodayScreen(
         return
     }
 
+    val context = LocalContext.current
+    val canFullScreen = remember(permissionCheckTick) { AlarmPermissionHelper.canUseFullScreenIntent(context) }
+    val notificationsEnabled = remember(permissionCheckTick) { AlarmPermissionHelper.areNotificationsEnabled(context) }
     var showWakePicker by remember { mutableStateOf(false) }
     var showBedtimePicker by remember { mutableStateOf(false) }
 
@@ -113,6 +119,53 @@ fun TodayScreen(
                 tint = SleepPalette.StageRem,
                 modifier = Modifier.size(26.dp)
             )
+        }
+
+        // Cảnh báo nếu thiếu quyền hiện màn hình báo thức toàn màn hình hoặc thông báo
+        if (!notificationsEnabled || !canFullScreen) {
+            Surface(
+                color = SleepPalette.DebtHigh.copy(alpha = 0.14f),
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, SleepPalette.DebtHigh.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(Icons.Rounded.Alarm, contentDescription = null, tint = SleepPalette.DebtHigh)
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = if (!notificationsEnabled) {
+                                "Thông báo đang bị tắt"
+                            } else {
+                                "Thiếu quyền hiện màn hình tắt chuông"
+                            },
+                            color = SleepPalette.OnBackground,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Cấp quyền để báo thức tự bật màn hình dừng chuông khi đến giờ.",
+                            color = SleepPalette.OnBackgroundMuted,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            val intent = if (!notificationsEnabled) {
+                                AlarmPermissionHelper.buildAppNotificationSettingsIntent(context)
+                            } else {
+                                AlarmPermissionHelper.buildManageFullScreenIntentSettingsIntent(context)
+                            }
+                            runCatching { context.startActivity(intent) }
+                        }
+                    ) {
+                        Text("Bật ngay", color = SleepPalette.DebtHigh, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
         }
 
         // Banner bản cập nhật GitHub Release (chỉ hiện khi có bản mới và chưa ẩn)

@@ -1,6 +1,7 @@
 package org.opensleep.app.ui
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -24,6 +25,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dagger.hilt.android.AndroidEntryPoint
+import org.opensleep.app.service.alarm.AlarmContract
+import org.opensleep.app.service.alarm.AlarmRingingService
+import org.opensleep.app.service.alarm.AlarmRingingState
+import org.opensleep.app.ui.alarm.AlarmRingingActivity
 import org.opensleep.app.ui.dashboard.TodayScreen
 import org.opensleep.app.ui.dashboard.TodayViewModel
 import org.opensleep.app.ui.history.HistoryDetailRoute
@@ -32,14 +37,17 @@ import org.opensleep.app.ui.settings.SettingsAndAlarmScreen
 import org.opensleep.app.ui.settings.SettingsViewModel
 import org.opensleep.app.ui.theme.OpenSleepTheme
 import org.opensleep.app.ui.theme.SleepPalette
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    @Inject lateinit var alarmRingingState: AlarmRingingState
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            OpenSleepRootHost()
+            OpenSleepRootHost(alarmRingingState = alarmRingingState)
         }
     }
 }
@@ -51,10 +59,11 @@ private enum class AppTab(val label: String) {
 }
 
 @Composable
-fun OpenSleepRootHost() {
+fun OpenSleepRootHost(alarmRingingState: AlarmRingingState) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var currentTab by remember { mutableStateOf(AppTab.TODAY) }
+    var onResumeTick by remember { mutableIntStateOf(0) }
 
     val todayVm: TodayViewModel = hiltViewModel()
     val historyVm: HistoryViewModel = hiltViewModel()
@@ -63,6 +72,29 @@ fun OpenSleepRootHost() {
     val todayState by todayVm.uiState.collectAsState()
     val historyState by historyVm.uiState.collectAsState()
     val settingsState by settingsVm.uiState.collectAsState()
+    val ringingState by alarmRingingState.state.collectAsState()
+
+    fun launchAlarmRingingIfActive() {
+        val current = alarmRingingState.state.value
+        if (current.isRinging) {
+            val intent = Intent(context, AlarmRingingActivity::class.java).apply {
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                )
+                putExtra(AlarmContract.EXTRA_ALARM_ID, current.alarmId)
+                putExtra(AlarmRingingService.EXTRA_ALARM_LABEL, current.label)
+            }
+            runCatching { context.startActivity(intent) }
+        }
+    }
+
+    LaunchedEffect(ringingState.isRinging) {
+        if (ringingState.isRinging) {
+            launchAlarmRingingIfActive()
+        }
+    }
 
     val requiredPermissions = remember {
         buildList {
@@ -97,8 +129,10 @@ fun OpenSleepRootHost() {
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                onResumeTick++
                 todayVm.refreshTodayIfNeeded()
                 historyVm.refreshTodayIfNeeded()
+                launchAlarmRingingIfActive()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -162,6 +196,7 @@ fun OpenSleepRootHost() {
                     availableUpdate = visibleUpdateBanner,
                     onOpenUpdateSettings = { currentTab = AppTab.SETTINGS },
                     onDismissUpdate = settingsVm::dismissUpdateBanner,
+                    permissionCheckTick = onResumeTick,
                     modifier = mod
                 )
                 AppTab.HISTORY -> HistoryDetailRoute(
@@ -200,6 +235,7 @@ fun OpenSleepRootHost() {
                     onImportBackup = settingsVm::importBackup,
                     onCheckBackupEncrypted = settingsVm::isBackupEncrypted,
                     onClearMessage = settingsVm::clearMessage,
+                    permissionCheckTick = onResumeTick,
                     modifier = mod
                 )
             }

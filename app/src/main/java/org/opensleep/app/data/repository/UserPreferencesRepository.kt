@@ -38,7 +38,6 @@ data class UserPreferencesState(
     val bedtimeReminderEnabled: Boolean = false,
     val autoCheckUpdatesEnabled: Boolean = true,
     val dismissedUpdateTag: String? = null,
-    val demoSessionIds: Set<Long> = emptySet(),
     val dismissedWarningEpochs: Map<String, Long> = emptyMap(),
     val powerNapDurationMinutes: Int = 20,
     val alarmRingtoneUri: String? = null,
@@ -50,10 +49,15 @@ data class UserPreferencesState(
     }
 }
 
+interface UserPreferencesSource {
+    val preferencesFlow: Flow<UserPreferencesState>
+    suspend fun getSnapshot(): UserPreferencesState
+}
+
 @Singleton
 class UserPreferencesRepository @Inject constructor(
     @ApplicationContext private val context: Context
-) {
+) : UserPreferencesSource {
     private object Keys {
         val WEEKDAY_WAKE_HOUR = intPreferencesKey("weekday_wake_hour")
         val WEEKDAY_WAKE_MINUTE = intPreferencesKey("weekday_wake_minute")
@@ -81,11 +85,11 @@ class UserPreferencesRepository @Inject constructor(
         val ALARM_RINGTONE_TITLE = stringPreferencesKey("alarm_ringtone_title")
     }
 
-    val preferencesFlow: Flow<UserPreferencesState> = context.openSleepDataStore.data.map { prefs ->
+    override val preferencesFlow: Flow<UserPreferencesState> = context.openSleepDataStore.data.map { prefs ->
         prefs.toState()
     }
 
-    suspend fun getSnapshot(): UserPreferencesState =
+    override suspend fun getSnapshot(): UserPreferencesState =
         context.openSleepDataStore.data.first().toState()
 
     suspend fun setWeekdayWakeTime(hour: Int, minute: Int) {
@@ -182,18 +186,20 @@ class UserPreferencesRepository @Inject constructor(
         }
     }
 
-    suspend fun markSessionAsDemo(sessionId: Long) {
-        context.openSleepDataStore.edit {
-            val current = it[Keys.DEMO_SESSION_IDS] ?: emptySet()
-            it[Keys.DEMO_SESSION_IDS] = current + sessionId.toString()
+    /**
+     * One-time migration helper: consumes legacy demo_session_ids from DataStore
+     * so SleepRecordStore can backfill SleepSessionEntity.isDemo in Room.
+     */
+    suspend fun consumeLegacyDemoSessionIds(): Set<Long> {
+        var ids = emptySet<Long>()
+        context.openSleepDataStore.edit { prefs ->
+            val raw = prefs[Keys.DEMO_SESSION_IDS]
+            if (!raw.isNullOrEmpty()) {
+                ids = raw.mapNotNull { it.toLongOrNull() }.toSet()
+                prefs.remove(Keys.DEMO_SESSION_IDS)
+            }
         }
-    }
-
-    suspend fun unmarkSessionDemo(sessionId: Long) {
-        context.openSleepDataStore.edit {
-            val current = it[Keys.DEMO_SESSION_IDS] ?: emptySet()
-            it[Keys.DEMO_SESSION_IDS] = current - sessionId.toString()
-        }
+        return ids
     }
 
     suspend fun setPowerNapDuration(minutes: Int) {
@@ -219,9 +225,6 @@ class UserPreferencesRepository @Inject constructor(
     }
 
     private fun Preferences.toState(): UserPreferencesState {
-        val demoIds = (this[Keys.DEMO_SESSION_IDS] ?: emptySet())
-            .mapNotNull { it.toLongOrNull() }
-            .toSet()
         val dismissed = (this[Keys.DISMISSED_WARNINGS] ?: emptySet())
             .mapNotNull { raw ->
                 val parts = raw.split("|")
@@ -250,7 +253,6 @@ class UserPreferencesRepository @Inject constructor(
             bedtimeReminderEnabled = this[Keys.BEDTIME_REMINDER_ENABLED] ?: false,
             autoCheckUpdatesEnabled = this[Keys.AUTO_CHECK_UPDATES_ENABLED] ?: true,
             dismissedUpdateTag = this[Keys.DISMISSED_UPDATE_TAG],
-            demoSessionIds = demoIds,
             dismissedWarningEpochs = dismissed,
             powerNapDurationMinutes = this[Keys.POWER_NAP_DURATION_MINUTES] ?: 20,
             alarmRingtoneUri = this[Keys.ALARM_RINGTONE_URI],

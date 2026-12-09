@@ -1,7 +1,6 @@
 package org.opensleep.app.service.tracking
 
 import android.util.Log
-import kotlinx.coroutines.delay
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -74,26 +73,6 @@ class SonarNativeBridge @Inject constructor() {
         } catch (e: Throwable) {
             Log.e(TAG, "Lỗi khi gọi nativePollMetrics()", e)
             NativeSonarFrame(0f, 0f, 0f, 0f, -99f, 0f)
-        }
-    }
-
-    /**
-     * Calibration 2.5 giây: Phát thử sóng 18.75 kHz và đo SNR phản hồi.
-     * Trả về Pair(isSupported, measuredSnrDb).
-     */
-    suspend fun runHardwareCalibrationTest(): Pair<Boolean, Float> {
-        if (!startSonar(18750.0)) return false to -99f
-        return try {
-            var maxSnr = -99f
-            repeat(10) {
-                delay(250L)
-                val frame = pollMetrics()
-                if (frame.carrierSnrDb > maxSnr) maxSnr = frame.carrierSnrDb
-            }
-            // SNR >= 10 dB cho thấy loa & mic thu tốt dải cận siêu âm 18.75 kHz
-            (maxSnr >= 10.0f) to maxSnr
-        } finally {
-            stopSonar()
         }
     }
 }

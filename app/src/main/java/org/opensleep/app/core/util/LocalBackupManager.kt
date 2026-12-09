@@ -3,17 +3,26 @@ package org.opensleep.app.core.util
 import android.content.Context
 import android.net.Uri
 import android.util.Base64
-import androidx.room.withTransaction
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import org.opensleep.app.data.local.db.*
-import org.opensleep.app.data.local.db.entity.*
-import org.opensleep.app.data.repository.SleepDebtRepository
+import org.opensleep.app.data.local.db.AgeGroup
+import org.opensleep.app.data.local.db.SessionType
+import org.opensleep.app.data.local.db.SleepStage
+import org.opensleep.app.data.local.db.SoundCategory
+import org.opensleep.app.data.local.db.TrackingMode
+import org.opensleep.app.data.local.db.WakeMode
+import org.opensleep.app.data.local.db.entity.DreamJournalEntity
+import org.opensleep.app.data.local.db.entity.MoodEntryEntity
+import org.opensleep.app.data.local.db.entity.SleepEpochEntity
+import org.opensleep.app.data.local.db.entity.SleepSessionEntity
+import org.opensleep.app.data.local.db.entity.SoundEventEntity
+import org.opensleep.app.data.repository.BackupProfileData
+import org.opensleep.app.data.repository.BackupSessionBundle
+import org.opensleep.app.data.repository.SleepRecordRepository
 import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
@@ -111,65 +120,14 @@ data class EncryptedBackupEnvelope(
 @Singleton
 class LocalBackupManager @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val database: AppDatabase,
-    private val sleepDebtRepository: SleepDebtRepository
+    private val sleepRecordRepository: SleepRecordRepository
 ) {
     private val json = Json { prettyPrint = true; ignoreUnknownKeys = true }
 
     suspend fun exportToUri(targetUri: Uri, passphrase: String? = null): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
-            val profile = database.sleepDebtDao().getProfile() ?: UserSleepProfileEntity()
-            val sessionDao = database.sleepSessionDao()
-            val allSessions = sessionDao.observeAllSessions().first()
-                .filter { !it.isIncomplete }
-
-            val sessionDtos = allSessions.map { s ->
-                val epochs = sessionDao.getEpochsForSession(s.id).map { ep ->
-                    BackupEpochDto(ep.timestampMs, ep.stage, ep.motionIntensity, ep.breathingRateBpm, ep.confidence)
-                }
-                val sounds = sessionDao.getSoundEventsForSession(s.id).map { ev ->
-                    BackupSoundEventDto(ev.offsetSeconds, ev.durationSeconds, ev.category, ev.confidence, ev.decibelPeak)
-                }
-                val mood = sessionDao.getMoodForSession(s.id)?.let { m ->
-                    BackupMoodDto(m.dateEpochDay, m.morningEnergyScore, m.moodLabel, m.createdAtMs)
-                }
-                val dream = sessionDao.getDreamForSession(s.id)?.let { d ->
-                    BackupDreamDto(d.dateEpochDay, d.content, d.tagsBitmask, d.createdAtMs)
-                }
-                BackupSessionDto(
-                    referenceDateEpochDay = s.referenceDateEpochDay,
-                    sessionType = s.sessionType,
-                    trackingMode = s.trackingMode,
-                    wakeMode = s.wakeMode,
-                    startTimeMs = s.startTimeMs,
-                    endTimeMs = s.endTimeMs,
-                    asleepTimeMs = s.asleepTimeMs,
-                    wakeUpTimeMs = s.wakeUpTimeMs,
-                    zoneOffsetSeconds = s.zoneOffsetSeconds,
-                    awakeDurationMs = s.awakeDurationMs,
-                    sleepDurationMs = s.sleepDurationMs,
-                    lightSleepMs = s.lightSleepMs,
-                    deepSleepMs = s.deepSleepMs,
-                    remSleepMs = s.remSleepMs,
-                    microAwakeningsCount = s.microAwakeningsCount,
-                    sleepQualityFactor = s.sleepQualityFactor,
-                    sleepRating = s.sleepRating,
-                    epochs = epochs,
-                    soundEvents = sounds,
-                    mood = mood,
-                    dream = dream
-                )
-            }
-
-            val payload = BackupPayload(
-                exportedAtMs = System.currentTimeMillis(),
-                ageGroup = profile.ageGroup,
-                targetSleepNeedMinutes = profile.targetSleepNeedMinutes,
-                calibratedSleepNeedMinutes = profile.calibratedSleepNeedMinutes,
-                autoCalibrateEnabled = profile.autoCalibrateEnabled,
-                typicalWakeMinutesOfDay = profile.typicalWakeMinutesOfDay,
-                sessions = sessionDtos
-            )
+            val snapshot = sleepRecordRepository.readRealBackupSnapshot()
+            val payload = buildBackupPayload(snapshot, System.currentTimeMillis())
 
             val plainJson = json.encodeToString(payload)
             val outputText = if (!passphrase.isNullOrBlank()) {
@@ -183,8 +141,58 @@ class LocalBackupManager @Inject constructor(
                 os.write(outputText.toByteArray(Charsets.UTF_8))
             } ?: error("Không thể mở tệp đích để ghi")
 
-            allSessions.size
+            payload.sessions.size
         }
+    }
+
+    internal fun buildBackupPayload(
+        snapshot: org.opensleep.app.data.repository.BackupRecordSnapshot,
+        exportedAtMs: Long
+    ): BackupPayload {
+        val profile = snapshot.profile
+        val sessionDtos = snapshot.sessions.map { bundle ->
+            val s = bundle.session
+            BackupSessionDto(
+                referenceDateEpochDay = s.referenceDateEpochDay,
+                sessionType = s.sessionType,
+                trackingMode = s.trackingMode,
+                wakeMode = s.wakeMode,
+                startTimeMs = s.startTimeMs,
+                endTimeMs = s.endTimeMs,
+                asleepTimeMs = s.asleepTimeMs,
+                wakeUpTimeMs = s.wakeUpTimeMs,
+                zoneOffsetSeconds = s.zoneOffsetSeconds,
+                awakeDurationMs = s.awakeDurationMs,
+                sleepDurationMs = s.sleepDurationMs,
+                lightSleepMs = s.lightSleepMs,
+                deepSleepMs = s.deepSleepMs,
+                remSleepMs = s.remSleepMs,
+                microAwakeningsCount = s.microAwakeningsCount,
+                sleepQualityFactor = s.sleepQualityFactor,
+                sleepRating = s.sleepRating,
+                epochs = bundle.epochs.map { ep ->
+                    BackupEpochDto(ep.timestampMs, ep.stage, ep.motionIntensity, ep.breathingRateBpm, ep.confidence)
+                },
+                soundEvents = bundle.soundEvents.map { ev ->
+                    BackupSoundEventDto(ev.offsetSeconds, ev.durationSeconds, ev.category, ev.confidence, ev.decibelPeak)
+                },
+                mood = bundle.mood?.let { m ->
+                    BackupMoodDto(m.dateEpochDay, m.morningEnergyScore, m.moodLabel, m.createdAtMs)
+                },
+                dream = bundle.dream?.let { d ->
+                    BackupDreamDto(d.dateEpochDay, d.content, d.tagsBitmask, d.createdAtMs)
+                }
+            )
+        }
+        return BackupPayload(
+            exportedAtMs = exportedAtMs,
+            ageGroup = profile.ageGroup,
+            targetSleepNeedMinutes = profile.targetSleepNeedMinutes,
+            calibratedSleepNeedMinutes = profile.calibratedSleepNeedMinutes,
+            autoCalibrateEnabled = profile.autoCalibrateEnabled,
+            typicalWakeMinutesOfDay = profile.typicalWakeMinutesOfDay,
+            sessions = sessionDtos
+        )
     }
 
     suspend fun isEncryptedBackup(sourceUri: Uri): Boolean = withContext(Dispatchers.IO) {
@@ -211,106 +219,83 @@ class LocalBackupManager @Inject constructor(
                 raw
             }
 
-            val payload = json.decodeFromString<BackupPayload>(plainJson)
-            var maxEpochDay = 0L
-            var importedCount = 0
-
-            database.withTransaction {
-                val currentProfile = database.sleepDebtDao().getProfile() ?: UserSleepProfileEntity()
-                database.sleepDebtDao().upsertProfile(
-                    currentProfile.copy(
-                        ageGroup = payload.ageGroup,
-                        targetSleepNeedMinutes = payload.targetSleepNeedMinutes,
-                        calibratedSleepNeedMinutes = payload.calibratedSleepNeedMinutes,
-                        autoCalibrateEnabled = payload.autoCalibrateEnabled,
-                        typicalWakeMinutesOfDay = payload.typicalWakeMinutesOfDay
-                    )
-                )
-                val sessionDao = database.sleepSessionDao()
-                payload.sessions.forEach { dto ->
-                    if (dto.referenceDateEpochDay > maxEpochDay) maxEpochDay = dto.referenceDateEpochDay
-                    if (sessionDao.countSessionsByStartAndType(dto.startTimeMs, dto.sessionType) == 0) {
-                        val newSessionId = sessionDao.insertSession(
-                            SleepSessionEntity(
-                                referenceDateEpochDay = dto.referenceDateEpochDay,
-                                sessionType = dto.sessionType,
-                                trackingMode = dto.trackingMode,
-                                wakeMode = dto.wakeMode,
-                                startTimeMs = dto.startTimeMs,
-                                endTimeMs = dto.endTimeMs,
-                                asleepTimeMs = dto.asleepTimeMs,
-                                wakeUpTimeMs = dto.wakeUpTimeMs,
-                                zoneOffsetSeconds = dto.zoneOffsetSeconds,
-                                awakeDurationMs = dto.awakeDurationMs,
-                                sleepDurationMs = dto.sleepDurationMs,
-                                lightSleepMs = dto.lightSleepMs,
-                                deepSleepMs = dto.deepSleepMs,
-                                remSleepMs = dto.remSleepMs,
-                                microAwakeningsCount = dto.microAwakeningsCount,
-                                sleepQualityFactor = dto.sleepQualityFactor,
-                                sleepRating = dto.sleepRating,
-                                isIncomplete = false
-                            )
-                        )
-                        if (dto.epochs.isNotEmpty()) {
-                            sessionDao.insertEpochs(
-                                dto.epochs.map { ep ->
-                                    SleepEpochEntity(
-                                        sessionId = newSessionId,
-                                        timestampMs = ep.timestampMs,
-                                        stage = ep.stage,
-                                        motionIntensity = ep.motionIntensity,
-                                        breathingRateBpm = ep.breathingRateBpm,
-                                        confidence = ep.confidence
-                                    )
-                                }
-                            )
-                        }
-                        if (dto.soundEvents.isNotEmpty()) {
-                            sessionDao.insertSoundEvents(
-                                dto.soundEvents.map { ev ->
-                                    SoundEventEntity(
-                                        sessionId = newSessionId,
-                                        offsetSeconds = ev.offsetSeconds,
-                                        durationSeconds = ev.durationSeconds,
-                                        category = ev.category,
-                                        confidence = ev.confidence,
-                                        decibelPeak = ev.decibelPeak
-                                    )
-                                }
-                            )
-                        }
-                        dto.mood?.let { m ->
-                            sessionDao.insertMood(
-                                MoodEntryEntity(
-                                    sessionId = newSessionId,
-                                    dateEpochDay = m.dateEpochDay,
-                                    morningEnergyScore = m.morningEnergyScore,
-                                    moodLabel = m.moodLabel,
-                                    createdAtMs = m.createdAtMs
-                                )
-                            )
-                        }
-                        dto.dream?.let { d ->
-                            sessionDao.insertDream(
-                                DreamJournalEntity(
-                                    sessionId = newSessionId,
-                                    dateEpochDay = d.dateEpochDay,
-                                    content = d.content,
-                                    tagsBitmask = d.tagsBitmask,
-                                    createdAtMs = d.createdAtMs
-                                )
-                            )
-                        }
-                        importedCount++
-                    }
-                }
-            }
-            if (maxEpochDay > 0L) {
-                sleepDebtRepository.recalculateAfterSessionChange(maxEpochDay)
-            }
-            importedCount
+            importPlainJson(plainJson)
         }
+    }
+
+    internal suspend fun importPlainJson(plainJson: String): Int {
+        val payload = json.decodeFromString<BackupPayload>(plainJson)
+        val profileData = BackupProfileData(
+            ageGroup = payload.ageGroup,
+            targetSleepNeedMinutes = payload.targetSleepNeedMinutes,
+            calibratedSleepNeedMinutes = payload.calibratedSleepNeedMinutes,
+            autoCalibrateEnabled = payload.autoCalibrateEnabled,
+            typicalWakeMinutesOfDay = payload.typicalWakeMinutesOfDay
+        )
+        val bundles = payload.sessions.map { dto ->
+            BackupSessionBundle(
+                session = SleepSessionEntity(
+                    referenceDateEpochDay = dto.referenceDateEpochDay,
+                    sessionType = dto.sessionType,
+                    trackingMode = dto.trackingMode,
+                    wakeMode = dto.wakeMode,
+                    startTimeMs = dto.startTimeMs,
+                    endTimeMs = dto.endTimeMs,
+                    asleepTimeMs = dto.asleepTimeMs,
+                    wakeUpTimeMs = dto.wakeUpTimeMs,
+                    zoneOffsetSeconds = dto.zoneOffsetSeconds,
+                    awakeDurationMs = dto.awakeDurationMs,
+                    sleepDurationMs = dto.sleepDurationMs,
+                    lightSleepMs = dto.lightSleepMs,
+                    deepSleepMs = dto.deepSleepMs,
+                    remSleepMs = dto.remSleepMs,
+                    microAwakeningsCount = dto.microAwakeningsCount,
+                    sleepQualityFactor = dto.sleepQualityFactor,
+                    sleepRating = dto.sleepRating,
+                    isIncomplete = false,
+                    isDemo = false
+                ),
+                epochs = dto.epochs.map { ep ->
+                    SleepEpochEntity(
+                        sessionId = 0L,
+                        timestampMs = ep.timestampMs,
+                        stage = ep.stage,
+                        motionIntensity = ep.motionIntensity,
+                        breathingRateBpm = ep.breathingRateBpm,
+                        confidence = ep.confidence
+                    )
+                },
+                soundEvents = dto.soundEvents.map { ev ->
+                    SoundEventEntity(
+                        sessionId = 0L,
+                        offsetSeconds = ev.offsetSeconds,
+                        durationSeconds = ev.durationSeconds,
+                        category = ev.category,
+                        confidence = ev.confidence,
+                        decibelPeak = ev.decibelPeak
+                    )
+                },
+                mood = dto.mood?.let { m ->
+                    MoodEntryEntity(
+                        sessionId = 0L,
+                        dateEpochDay = m.dateEpochDay,
+                        morningEnergyScore = m.morningEnergyScore,
+                        moodLabel = m.moodLabel,
+                        createdAtMs = m.createdAtMs
+                    )
+                },
+                dream = dto.dream?.let { d ->
+                    DreamJournalEntity(
+                        sessionId = 0L,
+                        dateEpochDay = d.dateEpochDay,
+                        content = d.content,
+                        tagsBitmask = d.tagsBitmask,
+                        createdAtMs = d.createdAtMs
+                    )
+                }
+            )
+        }
+        return sleepRecordRepository.importBackupSnapshot(profileData, bundles)
     }
 
     private fun encryptPayload(plainJson: String, passphrase: String): EncryptedBackupEnvelope {

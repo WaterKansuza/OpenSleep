@@ -22,6 +22,9 @@ interface SleepSessionDao {
     @Query("SELECT COUNT(*) FROM sleep_session WHERE startTimeMs = :startTimeMs AND sessionType = :sessionType")
     suspend fun countSessionsByStartAndType(startTimeMs: Long, sessionType: SessionType): Int
 
+    @Query("UPDATE sleep_session SET isDemo = 1 WHERE id IN (:sessionIds)")
+    suspend fun markSessionsAsDemo(sessionIds: List<Long>)
+
     @Query("SELECT * FROM sleep_session ORDER BY startTimeMs DESC")
     fun observeAllSessions(): Flow<List<SleepSessionEntity>>
 
@@ -50,6 +53,9 @@ interface SleepSessionDao {
 
     @Query("SELECT * FROM sound_event WHERE sessionId = :sessionId ORDER BY offsetSeconds ASC")
     suspend fun getSoundEventsForSession(sessionId: Long): List<SoundEventEntity>
+
+    @Query("SELECT * FROM sound_event WHERE sessionId IN (:sessionIds) ORDER BY offsetSeconds ASC")
+    suspend fun getSoundEventsForSessions(sessionIds: List<Long>): List<SoundEventEntity>
 
     @Query("""
         DELETE FROM sound_event
