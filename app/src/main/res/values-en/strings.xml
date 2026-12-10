@@ -10,7 +10,7 @@
     <!-- Notifications & Services -->
     <string name="notif_tracking_channel_name">Sleep Tracking</string>
     <string name="notif_tracking_title">OpenSleep is tracking your sleep</string>
-    <string name="notif_tracking_body">100% local on-device processing</string>
+    <string name="notif_tracking_body" formatted="false">100% local on-device processing</string>
     <string name="notif_tracking_stop_action">Wake Up &amp; Save</string>
     <string name="notif_upcoming_fallback">soon</string>
     <string name="notif_winddown_channel_name">Wind-down &amp; Caffeine Reminders</string>
@@ -54,7 +54,7 @@
     <string name="export_pdf_wake_mid">• Typical wake time: %1$s (±%2$dm) | Midpoint: %3$s</string>
     <string name="export_pdf_social_jetlag">• Social Jetlag (work vs rest days): %1$d min</string>
     <string name="export_pdf_section_nights">3. Nightly Breakdown</string>
-    <string name="export_pdf_disclaimer">100% offline local wellness estimate — not a medical or diagnostic device.</string>
+    <string name="export_pdf_disclaimer" formatted="false">100% offline local wellness estimate — not a medical or diagnostic device.</string>
     <string name="export_pdf_page">Page</string>
 
     <!-- Today Screen & Night-Owl -->

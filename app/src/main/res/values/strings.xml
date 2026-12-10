@@ -10,7 +10,7 @@
     <!-- Notifications & Services -->
     <string name="notif_tracking_channel_name">Theo dõi giấc ngủ</string>
     <string name="notif_tracking_title">OpenSleep đang theo dõi giấc ngủ</string>
-    <string name="notif_tracking_body">Xử lý 100% cục bộ trên thiết bị</string>
+    <string name="notif_tracking_body" formatted="false">Xử lý 100% cục bộ trên thiết bị</string>
     <string name="notif_tracking_stop_action">Thức dậy &amp; Lưu</string>
     <string name="notif_upcoming_fallback">sắp tới</string>
     <string name="notif_winddown_channel_name">Nhắc giờ đi ngủ &amp; Caffeine</string>
@@ -54,7 +54,7 @@
     <string name="export_pdf_wake_mid">• Giờ dậy tiêu biểu: %1$s (±%2$dp) | Điểm giữa: %3$s</string>
     <string name="export_pdf_social_jetlag">• Social Jetlag (ngày nghỉ vs ngày làm): %1$d phút</string>
     <string name="export_pdf_section_nights">3. Chi tiết các đêm trong khoảng</string>
-    <string name="export_pdf_disclaimer">Ước tính wellness cục bộ 100% offline — không phải thiết bị y tế hay chẩn đoán.</string>
+    <string name="export_pdf_disclaimer" formatted="false">Ước tính wellness cục bộ 100% offline — không phải thiết bị y tế hay chẩn đoán.</string>
     <string name="export_pdf_page">Trang</string>
 
     <!-- Today Screen & Night-Owl -->

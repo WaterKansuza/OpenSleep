@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -33,7 +34,6 @@ import org.opensleep.app.core.util.BatteryOptimizationHelper
 import org.opensleep.app.core.util.DownloadUpdateState
 import org.opensleep.app.data.local.db.entity.AlarmConfigEntity
 import org.opensleep.app.ui.theme.SleepPalette
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -173,7 +173,7 @@ fun SettingsAndAlarmScreen(
                     Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("Ngày đi làm / đi học", color = SleepPalette.OnBackground)
                         Text(
-                            text = String.format(Locale.getDefault(), "%02d:%02d", prefs.weekdayWakeHour, prefs.weekdayWakeMinute),
+                            text = String.format(LocalLocale.current.platformLocale, "%02d:%02d", prefs.weekdayWakeHour, prefs.weekdayWakeMinute),
                             color = SleepPalette.StageRem,
                             fontWeight = FontWeight.Bold
                         )
@@ -197,7 +197,7 @@ fun SettingsAndAlarmScreen(
                         Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text("Giờ dậy ngày nghỉ", color = SleepPalette.OnBackground)
                             Text(
-                                text = String.format(Locale.getDefault(), "%02d:%02d", prefs.weekendWakeHour, prefs.weekendWakeMinute),
+                                text = String.format(LocalLocale.current.platformLocale, "%02d:%02d", prefs.weekendWakeHour, prefs.weekendWakeMinute),
                                 color = SleepPalette.StarGold,
                                 fontWeight = FontWeight.Bold
                             )
@@ -392,7 +392,7 @@ fun SettingsAndAlarmScreen(
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    text = "${String.format(Locale.getDefault(), "%02d:%02d", alarm.hour, alarm.minute)} · ${alarm.label}",
+                                    text = "${String.format(LocalLocale.current.platformLocale, "%02d:%02d", alarm.hour, alarm.minute)} · ${alarm.label}",
                                     color = SleepPalette.OnBackground,
                                     fontWeight = FontWeight.Bold,
                                     style = MaterialTheme.typography.titleMedium
@@ -497,7 +497,7 @@ fun SettingsAndAlarmScreen(
                     Text(if (uiState.isCalibrating) "Đang đo sóng 18.75 kHz..." else "Kiểm tra Loa & Mic (2.5 giây)")
                 }
                 uiState.lastCalibSnrDb?.let { snr ->
-                    Text("SNR: ${String.format(Locale.getDefault(), "%.1f", snr)} dB", color = SleepPalette.StageRem)
+                    Text("SNR: ${String.format(LocalLocale.current.platformLocale, "%.1f", snr)} dB", color = SleepPalette.StageRem)
                 }
                 val ignoringBattery = remember(permissionCheckTick) {
                     BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context)
@@ -747,7 +747,7 @@ private fun GitHubUpdaterCard(
                             if (dl is DownloadUpdateState.Progress) {
                                 LinearProgressIndicator(progress = { dl.percent / 100f }, modifier = Modifier.fillMaxWidth())
                                 Text(
-                                    text = "Đang tải ${dl.percent}% (${String.format(Locale.getDefault(), "%.1f", dl.downloadedMb)} / ${String.format(Locale.getDefault(), "%.1f", dl.totalMb)} MB)",
+                                    text = "Đang tải ${dl.percent}% (${String.format(LocalLocale.current.platformLocale, "%.1f", dl.downloadedMb)} / ${String.format(LocalLocale.current.platformLocale, "%.1f", dl.totalMb)} MB)",
                                     color = SleepPalette.StageRem,
                                     style = MaterialTheme.typography.labelSmall
                                 )

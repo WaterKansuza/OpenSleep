@@ -24,6 +24,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -43,7 +44,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -61,7 +61,8 @@ internal fun DailyHoursStrip(
     selectedEpochDay: Long,
     onSelectDay: (Long) -> Unit
 ) {
-    val dowFmt = remember { DateTimeFormatter.ofPattern("EE", Locale.getDefault()) }
+    val locale = LocalLocale.current.platformLocale
+    val dowFmt = remember(locale) { DateTimeFormatter.ofPattern("EE", locale) }
     val listState = rememberLazyListState()
     LaunchedEffect(days.size, selectedEpochDay) {
         val targetIdx = days.indexOfFirst { it.epochDay == selectedEpochDay }
@@ -106,8 +107,8 @@ internal fun DailyHoursStrip(
                     Text(
                         text = when {
                             item.totalSleepMinutes <= 0 -> "--"
-                            item.isDemoData -> String.format(Locale.getDefault(), "%.1fh*", hours)
-                            else -> String.format(Locale.getDefault(), "%.1fh", hours)
+                            item.isDemoData -> String.format(locale, "%.1fh*", hours)
+                            else -> String.format(locale, "%.1fh", hours)
                         },
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
@@ -130,7 +131,8 @@ internal fun SessionSummaryWithQualityCard(
     metrics: SleepQualityMetrics,
     onDelete: () -> Unit
 ) {
-    val fmt = remember { DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault()) }
+    val locale = LocalLocale.current.platformLocale
+    val fmt = remember(locale) { DateTimeFormatter.ofPattern("HH:mm", locale) }
     val offset = ZoneOffset.ofTotalSeconds(session.zoneOffsetSeconds)
     val asleepStr = Instant.ofEpochMilli(session.asleepTimeMs).atOffset(offset).toLocalTime().format(fmt)
     val wakeStr = Instant.ofEpochMilli(session.wakeUpTimeMs).atOffset(offset).toLocalTime().format(fmt)
@@ -234,7 +236,8 @@ internal fun SleepStages4TierCard(
     isDemo: Boolean,
     trackingMode: TrackingMode
 ) {
-    val timeFmt = remember { DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault()) }
+    val locale = LocalLocale.current.platformLocale
+    val timeFmt = remember(locale) { DateTimeFormatter.ofPattern("HH:mm", locale) }
     val zone = remember { java.time.ZoneId.systemDefault() }
     var inspectedIndex by remember { mutableStateOf<Int?>(null) }
 

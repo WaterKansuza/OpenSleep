@@ -179,7 +179,11 @@ class SleepScheduleTest {
         val today = now.toLocalDate()
         val clock = FakeAlarmClockPort()
         val alarmStore = InMemoryAlarmConfigStore()
-        val recordRepo = SleepRecordRepository(InMemorySleepRecordStore(), SleepDebtEngine())
+        val recordRepo = SleepRecordRepository(
+            store = InMemorySleepRecordStore(),
+            engine = SleepDebtEngine(),
+            todayEpochDayProvider = { today.toEpochDay() }
+        )
         val prefsSource = FakeUserPreferencesSource(
             UserPreferencesState(
                 weekdayWakeHour = 6,
@@ -227,7 +231,11 @@ class SleepScheduleTest {
         val today = now.toLocalDate()
         val clock = FakeAlarmClockPort()
         val alarmStore = InMemoryAlarmConfigStore()
-        val recordRepo = SleepRecordRepository(InMemorySleepRecordStore(), SleepDebtEngine())
+        val recordRepo = SleepRecordRepository(
+            store = InMemorySleepRecordStore(),
+            engine = SleepDebtEngine(),
+            todayEpochDayProvider = { today.toEpochDay() }
+        )
         val prefsSource = FakeUserPreferencesSource(
             UserPreferencesState(
                 weekdayWakeHour = 6,

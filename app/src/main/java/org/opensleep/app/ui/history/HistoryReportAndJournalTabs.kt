@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -26,7 +27,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -153,7 +153,8 @@ internal fun DreamJournalTab(
     dreams: List<DreamJournalEntity>,
     onQueryChange: (String) -> Unit
 ) {
-    val dateFmt = remember { DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.getDefault()) }
+    val locale = LocalLocale.current.platformLocale
+    val dateFmt = remember(locale) { DateTimeFormatter.ofPattern("dd/MM/yyyy", locale) }
     OutlinedTextField(
         value = query,
         onValueChange = onQueryChange,
@@ -244,7 +245,7 @@ internal fun HabitsImpactTab(impacts: List<SleepNoteImpact>) {
                     }
                     impact.avgEnergyScore?.let { e ->
                         Text(
-                            text = "Năng lượng sáng TB: ${String.format(Locale.getDefault(), "%.1f", e)}/5",
+                            text = "Năng lượng sáng TB: ${String.format(LocalLocale.current.platformLocale, "%.1f", e)}/5",
                             color = SleepPalette.OnBackgroundMuted,
                             style = MaterialTheme.typography.labelSmall
                         )

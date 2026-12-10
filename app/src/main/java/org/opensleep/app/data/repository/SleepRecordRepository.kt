@@ -41,10 +41,20 @@ import kotlin.random.Random
  * Sleep Need profile, check-ins, backups, and automatic Sleep Debt recalculation.
  */
 @Singleton
-class SleepRecordRepository @Inject constructor(
+class SleepRecordRepository(
     private val store: SleepRecordStore,
-    private val engine: SleepDebtEngine
+    private val engine: SleepDebtEngine,
+    private val todayEpochDayProvider: () -> Long = { LocalDate.now().toEpochDay() }
 ) {
+    @Inject
+    constructor(
+        store: SleepRecordStore,
+        engine: SleepDebtEngine
+    ) : this(
+        store = store,
+        engine = engine,
+        todayEpochDayProvider = { LocalDate.now().toEpochDay() }
+    )
     private val debtRecalculatedListeners = CopyOnWriteArrayList<suspend () -> Unit>()
 
     @Volatile
@@ -72,7 +82,7 @@ class SleepRecordRepository @Inject constructor(
     }
 
     fun observeLast14DaysSnapshots(
-        todayEpochDay: Long = LocalDate.now().toEpochDay()
+        todayEpochDay: Long = todayEpochDayProvider()
     ): Flow<List<DailySleepDebtSnapshotEntity>> =
         store.observeSnapshotsInRange(todayEpochDay - 13, todayEpochDay)
 
@@ -80,7 +90,7 @@ class SleepRecordRepository @Inject constructor(
         store.observeLatestDebtSnapshot().firstOrNull()?.cumulativeDebtMinutes ?: 0
 
     fun observeDebtAnalysis(
-        todayEpochDay: Long = LocalDate.now().toEpochDay()
+        todayEpochDay: Long = todayEpochDayProvider()
     ): Flow<SleepDebtAnalysis> = flow {
         store.ensureLegacyDemoBackfill()
         val lookbackStart = todayEpochDay - (SleepDebtEngine.WINDOW_DAYS - 1)
@@ -333,7 +343,7 @@ class SleepRecordRepository @Inject constructor(
 
     suspend fun updateTargetSleepNeed(
         minutes: Int,
-        todayEpochDay: Long = LocalDate.now().toEpochDay()
+        todayEpochDay: Long = todayEpochDayProvider()
     ) {
         store.ensureLegacyDemoBackfill()
         val cur = store.getProfile() ?: UserSleepProfileEntity()
@@ -343,7 +353,7 @@ class SleepRecordRepository @Inject constructor(
 
     suspend fun toggleAutoCalibrate(
         enabled: Boolean,
-        todayEpochDay: Long = LocalDate.now().toEpochDay()
+        todayEpochDay: Long = todayEpochDayProvider()
     ) {
         store.ensureLegacyDemoBackfill()
         val cur = store.getProfile() ?: UserSleepProfileEntity()
@@ -359,7 +369,7 @@ class SleepRecordRepository @Inject constructor(
 
     suspend fun pruneOldSoundEvents(
         retentionDays: Int,
-        todayEpochDay: Long = LocalDate.now().toEpochDay()
+        todayEpochDay: Long = todayEpochDayProvider()
     ): Int {
         if (retentionDays <= 0) return 0
         return store.deleteSoundEventsBeforeDay(todayEpochDay - retentionDays)
@@ -384,7 +394,7 @@ class SleepRecordRepository @Inject constructor(
 
     suspend fun recalculateAfterSessionChange(
         referenceEpochDay: Long,
-        currentEpochDay: Long = LocalDate.now().toEpochDay(),
+        currentEpochDay: Long = todayEpochDayProvider(),
         nowMs: Long = System.currentTimeMillis()
     ) {
         store.ensureLegacyDemoBackfill()

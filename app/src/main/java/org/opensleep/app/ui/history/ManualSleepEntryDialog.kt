@@ -10,11 +10,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.opensleep.app.data.local.db.WakeMode
 import org.opensleep.app.ui.theme.SleepPalette
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -66,7 +66,7 @@ internal fun ManualSleepEntryDialog(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text("Giờ bắt đầu ngủ", color = SleepPalette.OnBackgroundMuted, style = MaterialTheme.typography.labelMedium)
                             Text(
-                                text = String.format(Locale.getDefault(), "%02d:%02d", bedHour, bedMinute),
+                                text = String.format(LocalLocale.current.platformLocale, "%02d:%02d", bedHour, bedMinute),
                                 color = SleepPalette.StageRem,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
@@ -97,7 +97,7 @@ internal fun ManualSleepEntryDialog(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text("Giờ thức dậy", color = SleepPalette.OnBackgroundMuted, style = MaterialTheme.typography.labelMedium)
                             Text(
-                                text = String.format(Locale.getDefault(), "%02d:%02d", wakeHour, wakeMinute),
+                                text = String.format(LocalLocale.current.platformLocale, "%02d:%02d", wakeHour, wakeMinute),
                                 color = SleepPalette.StarGold,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold

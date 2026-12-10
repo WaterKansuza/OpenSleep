@@ -8,13 +8,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.opensleep.app.R
 import org.opensleep.app.data.repository.UserPreferencesState
 import org.opensleep.app.ui.theme.SleepPalette
-import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -96,7 +96,7 @@ internal fun NightOwlSettingsSection(
                         Text("Khung 4h lõi", color = SleepPalette.OnBackground)
                         Text(
                             text = String.format(
-                                Locale.getDefault(),
+                                LocalLocale.current.platformLocale,
                                 "%02d:%02d – %02d:%02d",
                                 prefs.anchorStartHour,
                                 prefs.anchorStartMinute,

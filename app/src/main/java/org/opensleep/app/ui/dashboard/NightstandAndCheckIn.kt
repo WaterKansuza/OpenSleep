@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -24,7 +25,6 @@ import org.opensleep.app.ui.theme.SleepPalette
 import org.opensleep.app.ui.theme.displayLabel
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlin.math.abs
 
 @Composable
@@ -116,7 +116,7 @@ fun NightstandTrackingOverlay(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = currentTime.format(DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())),
+                text = currentTime.format(DateTimeFormatter.ofPattern("HH:mm", LocalLocale.current.platformLocale)),
                 fontSize = 68.sp,
                 fontWeight = FontWeight.Thin,
                 color = SleepPalette.OnBackgroundMuted
@@ -128,7 +128,7 @@ fun NightstandTrackingOverlay(
             )
             uiState.tracking.latestBreathingBpm?.let { bpm ->
                 Text(
-                    text = "Nhịp thở: ${String.format(Locale.getDefault(), "%.1f", bpm)} lần/phút",
+                    text = "Nhịp thở: ${String.format(LocalLocale.current.platformLocale, "%.1f", bpm)} lần/phút",
                     color = SleepPalette.StageRem,
                     style = MaterialTheme.typography.labelMedium
                 )

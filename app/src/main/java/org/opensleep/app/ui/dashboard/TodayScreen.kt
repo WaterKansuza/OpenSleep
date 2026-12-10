@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -29,7 +30,6 @@ import org.opensleep.app.R
 import org.opensleep.app.core.util.AlarmPermissionHelper
 import org.opensleep.app.core.util.AppUpdateInfo
 import org.opensleep.app.ui.theme.SleepPalette
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -256,7 +256,7 @@ fun TodayScreen(
                         verticalAlignment = Alignment.Bottom
                     ) {
                         Text(
-                            text = String.format(Locale.getDefault(), "%02d:%02d", bedHour, bedMinute),
+                            text = String.format(LocalLocale.current.platformLocale, "%02d:%02d", bedHour, bedMinute),
                             fontSize = 48.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = SleepPalette.OnBackground
@@ -347,7 +347,7 @@ fun TodayScreen(
                                         text = stringResource(
                                             R.string.today_work_end_label,
                                             String.format(
-                                                Locale.getDefault(),
+                                                LocalLocale.current.platformLocale,
                                                 "%02d:%02d",
                                                 uiState.workNightEndHour,
                                                 uiState.workNightEndMinute
@@ -402,7 +402,7 @@ fun TodayScreen(
                                     color = SleepPalette.OnBackgroundMuted
                                 )
                                 Text(
-                                    text = String.format(Locale.getDefault(), "%02d:%02d", wakeHour, wakeMinute),
+                                    text = String.format(LocalLocale.current.platformLocale, "%02d:%02d", wakeHour, wakeMinute),
                                     style = MaterialTheme.typography.headlineMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = SleepPalette.OnBackground
@@ -526,7 +526,7 @@ fun TodayScreen(
                             TodaySleepModeOption.ALARM ->
                                 stringResource(
                                     R.string.today_start_alarm,
-                                    String.format(Locale.getDefault(), "%02d:%02d", wakeHour, wakeMinute)
+                                    String.format(LocalLocale.current.platformLocale, "%02d:%02d", wakeHour, wakeMinute)
                                 )
                             TodaySleepModeOption.NO_ALARM ->
                                 stringResource(R.string.today_start_no_alarm)
