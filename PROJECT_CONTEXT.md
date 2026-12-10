@@ -3,7 +3,7 @@
 
 ## 1. Purpose & Product Summary
 
-OpenSleep (`io.github.waterkansuza.opensleep`, GPL-3.0, `v0.5.0` / `versionCode = 5`, localized in Vietnamese default + English `values-en`) is an open-source, local-first Android native sleep tracker, sleep-debt recovery planner, and smart alarm application tailored especially for late-night / irregular-schedule users ("night owls"). It enables low-friction daily sleep tracking without user accounts, cloud servers, subscriptions, or telemetry SDKs.
+OpenSleep (`io.github.waterkansuza.opensleep`, GPL-3.0, `v0.5.1` / `versionCode = 6`, localized in Vietnamese default + English `values-en`) is an open-source, local-first Android native sleep tracker, sleep-debt recovery planner, and smart alarm application tailored especially for late-night / irregular-schedule users ("night owls"). It enables low-friction daily sleep tracking without user accounts, cloud servers, subscriptions, or telemetry SDKs.
 
 Core capabilities include: (1) a 14-day exponentially decayed Sleep Debt model (`SleepDebtEngine`) with recovery asymmetry, capped multi-day repayment plans, power-nap credit, missing-day confidence tracking, and Today's Energy Score; (2) dual-mode on-device sleep sensing (`DefaultSleepSensing`) defaulting to passive accelerometer + RMS audio + async energy-gated YAMNet classification, with opt-in Experimental 18.75 kHz CW ultrasonic sonar in C++/Oboe; (3) debt-aware Smart Wake alarms, recurring weekday alarms, wind-down (`+15m` snooze), and caffeine cutoff reminders (`SleepScheduleManager`); and (4) non-diagnostic chronotype detection, Social Jetlag analytics, habit-note impact analysis, searchable Dream Journal, multi-page PDF/CSV export, and optional AES-256-GCM v4 JSON backups. Distribution is split into a zero-internet `foss` flavor and a `github` self-updating flavor.
 
@@ -267,7 +267,7 @@ sequenceDiagram
 |---|---|---|
 | CI Verification (`.github/workflows/android-ci.yml`) | `./gradlew testFossDebugUnitTest testGithubDebugUnitTest lintFossDebug --no-daemon` | Runs push/PR unit tests & lint on Temurin JDK 21 |
 | Release Gate (`.github/workflows/android-release.yml`) | `./gradlew testFossDebugUnitTest testGithubDebugUnitTest --no-daemon` | Blocks release builds if any unit test fails |
-| Signed Release APKs (`.github/workflows/android-release.yml`) | `./gradlew assembleFossRelease assembleGithubRelease --no-daemon` | Produces `OpenSleep-foss-<tag>.apk` and `OpenSleep-github-<tag>.apk` (`v0.5.0` fallback) |
+| Signed Release APKs (`.github/workflows/android-release.yml`) | `./gradlew assembleFossRelease assembleGithubRelease --no-daemon` | Produces `OpenSleep-foss-<tag>.apk` and `OpenSleep-github-<tag>.apk` (`v0.5.1` fallback) |
 | Full Local Verification | `.\gradlew.bat testFossDebugUnitTest testGithubDebugUnitTest assembleFossDebug assembleGithubDebug compileFossDebugAndroidTestKotlin --no-daemon` | Compiles C++/Kotlin, both flavor APKs, `androidTest`, and runs JVM unit tests |
 
 - **Test Coverage**:
